@@ -154,7 +154,11 @@ works. A background session has no terminal tab of its own, so it is matched by 
 npm test             # unit tests: session state machine, reaper, process lookup, settings merge, key image
 npm run typecheck
 npm run images       # regenerates the static images; needs rsvg-convert (brew install librsvg)
+npm run pack         # packages the built plugin as dist/uk.avantmedia.claude-agents.streamDeckPlugin
 ```
+
+Every pull request and every push to `main` is tested, built, validated and packaged by GitHub Actions
+(`.github/workflows/build.yml`). The packaged plugin is attached to the run as an artifact.
 
 | Path | What it is |
 | --- | --- |
