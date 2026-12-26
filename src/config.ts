@@ -11,11 +11,14 @@ export const PLUGIN_UUID = "uk.avantmedia.claude-agents";
 /** Unique identifier of the "Agents" key action; must match the action `UUID` in the manifest. */
 export const AGENTS_ACTION_UUID = `${PLUGIN_UUID}.agents`;
 
-/** Address the hook server binds to. Loopback only: the server must never be reachable from the network. */
-export const HOOK_HOST = "127.0.0.1";
-
-/** Default port of the hook server. */
-export const HOOK_PORT = 47800;
+/**
+ * Where the hook server's Unix domain socket lives, relative to the user's home directory.
+ *
+ * A socket in a directory only the user can enter, rather than a TCP port on the loopback interface: a port can
+ * be reached, and while the plugin is not running even taken over, by any other user or program on the machine,
+ * and hook payloads hold prompts and tool output.
+ */
+export const SOCKET_HOME_PATH = `Library/Application Support/${PLUGIN_UUID}/hook.sock`;
 
 /** Path Claude Code posts hook events to. The plugin UUID makes our hook entries recognisable in settings.json. */
 export const HOOK_PATH = `/${PLUGIN_UUID}/event`;

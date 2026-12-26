@@ -18,8 +18,7 @@ is closed. Two things prevent that:
 
 Every event therefore runs a `curl` command that posts the payload, prints nothing and always exits with 0. It
 costs about 20 ms per event instead of about 1 ms, and leaves no trace when nothing is listening. The command
-passes `-q --noproxy '*'`, so that neither `~/.curlrc` nor a proxy variable can redirect payloads, which hold
-prompts and tool output, off the machine.
+passes `-q --noproxy '*'`, so that neither `~/.curlrc` nor a proxy variable can redirect payloads.
 
 **The default hook timeout is 600 seconds**, so "short timeout" has to be set explicitly: `curl` limits itself
 to one second (half a second to connect), and the hook entry has a two-second timeout as a backstop.
@@ -78,6 +77,9 @@ Stream Deck scales for the device.
 
 ## Local server
 
-The brief asked for a server bound to `127.0.0.1`. A web page can still reach a loopback port, so the server
-also refuses requests that carry an `Origin` header, a `Host` other than its own, or a content type other than
-`application/json`.
+**A Unix domain socket, not port 47800.** The brief asked for a server bound to `127.0.0.1:47800`. A loopback
+port is open to every user and program on the machine, and to web pages; and while the plugin is not running,
+anyone can listen on it in the plugin's place and receive what the hooks post, which includes prompts and tool
+output. An automated security review of the first version flagged both. The server therefore listens on
+`~/Library/Application Support/uk.avantmedia.claude-agents/hook.sock`, in a directory created with mode 0700,
+and the hooks reach it with `curl --unix-socket`. There is no port to configure or to collide with.

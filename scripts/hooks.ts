@@ -25,8 +25,8 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { HOOK_HOST, HOOK_PATH, HOOK_PORT, PID_HEADER } from "../src/config.ts";
-import { hookUrl, mergeHooks, unmergeHooks, type HookTarget, type Settings } from "../src/hooks/settings.ts";
+import { HOOK_PATH, PID_HEADER, SOCKET_HOME_PATH } from "../src/config.ts";
+import { mergeHooks, unmergeHooks, type HookTarget, type Settings } from "../src/hooks/settings.ts";
 
 const USAGE = "Usage: node scripts/hooks.ts <install|uninstall> [--dry-run] [--settings <file>]";
 
@@ -49,8 +49,8 @@ if (positionals.length !== 1 || (command !== "install" && command !== "uninstall
 	fail(USAGE);
 }
 
-// The port is the one the plugin is built to listen on; hooks for any other port would post to nobody.
-const target: HookTarget = { host: HOOK_HOST, port: HOOK_PORT, path: HOOK_PATH, pidHeader: PID_HEADER };
+// The socket is the one the plugin is built to listen on; hooks for any other would post to nobody.
+const target: HookTarget = { socketHomePath: SOCKET_HOME_PATH, path: HOOK_PATH, pidHeader: PID_HEADER };
 const dryRun = values["dry-run"];
 
 // Settings are often a symlink into a dotfiles repository: edit the file it points to, not the link. A link
@@ -126,7 +126,10 @@ if (backup) {
 	console.log(`Backup of the previous content: ${backup}`);
 }
 if (command === "install") {
-	console.log(`Hooks post to ${hookUrl(target)}. Restart Claude Code sessions that are already running if they do not pick the change up.`);
+	console.log(
+		`Hooks post to the plugin's socket, ~/${SOCKET_HOME_PATH}. ` +
+			`Restart Claude Code sessions that are already running if they do not pick the change up.`,
+	);
 }
 
 /**
