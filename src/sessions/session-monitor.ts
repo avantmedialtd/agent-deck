@@ -138,6 +138,9 @@ export class SessionMonitor {
 function describe({ event }: HookRequest): string {
 	const detail = event.notification_type ?? event.tool_name ?? event.source;
 	const tasks = Array.isArray(event.background_tasks) ? event.background_tasks.length : 0;
-	const background = tasks > 0 ? `, ${tasks} background task${tasks === 1 ? "" : "s"} in flight` : "";
-	return `${event.hook_event_name}${detail ? `:${detail}` : ""}${event.agent_id ? " in subagent" : ""}${background}`;
+	const wakeups = Array.isArray(event.session_crons) ? event.session_crons.length : 0;
+	const pending =
+		(tasks > 0 ? `, ${tasks} background task${tasks === 1 ? "" : "s"} in flight` : "") +
+		(wakeups > 0 ? `, ${wakeups} wakeup${wakeups === 1 ? "" : "s"} scheduled` : "");
+	return `${event.hook_event_name}${detail ? `:${detail}` : ""}${event.agent_id ? " in subagent" : ""}${pending}`;
 }

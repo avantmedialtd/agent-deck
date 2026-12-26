@@ -39,7 +39,14 @@ then starts the next turn by itself, and its own agent view keeps calling the se
 `<task-notification>` prompt, and the `Stop` of that turn carried an empty list. `StopFailure` and `Interrupt`
 carry no list, so what was known is dropped there rather than kept past the turn that may have changed it: a
 task still in flight brings the session back to running when it finishes, whereas a stale count would never
-clear. `session_crons` (scheduled wakeups, `/loop`) is not counted: nothing is at work until the wakeup fires.
+clear.
+
+**A scheduled wakeup counts as running too.** The same two events list the wakeups a session has scheduled for
+itself in `session_crons`: `ScheduleWakeup`, `CronCreate` and `/loop`. Nothing is at work until one fires, but
+the session is not waiting for anyone either, and the key's "idle" would say it is done; so a session with a
+non-empty list stays running, under the same rules as background tasks. Observed with a one-off wakeup: `Stop`
+listed it with `"recurring": false` and the time it is due. A recurring wakeup never leaves the list, which
+keeps its session running until the schedule is cancelled.
 
 **Waiting is set on `PermissionRequest`, not on `Notification`.** The `permission_prompt` notification fires
 only once a prompt has waited about six seconds; `PermissionRequest` fires when the prompt appears. The

@@ -75,6 +75,11 @@ type Entry = {
 	 * meaningful between turns: while one is in progress the session is running anyway.
 	 */
 	backgroundTasks: number;
+	/**
+	 * How many wakeups the session had scheduled for itself when it last said so, which it also does as a turn
+	 * ends. Like {@link Entry.backgroundTasks}, only meaningful between turns.
+	 */
+	scheduledWakeups: number;
 	/** Open blockers by key, in the order they were raised. */
 	blockers: Map<string, Blocker>;
 	process?: SessionProcess;
@@ -89,7 +94,7 @@ type Entry = {
  * actions (a dial that lists sessions, for example) can subscribe to the same instance.
  *
  * A Claude Code session's state is derived from three facts: whether a turn is in progress, whether the last turn
- * left tasks running in the background, and which prompts are currently open. Prompts are tracked individually
+ * left tasks running in the background or a wakeup scheduled, and which prompts are currently open. Prompts are tracked individually
  * because a session can run several conversations at once (subagents), and one of them finishing a tool call says
  * nothing about a prompt another one is blocked on.
  */
@@ -155,6 +160,7 @@ export class SessionStore {
 				state: "idle",
 				turnActive: false,
 				backgroundTasks: 0,
+				scheduledWakeups: 0,
 				blockers: new Map(),
 			};
 			this.#entries.set(id, entry);
@@ -175,6 +181,7 @@ export class SessionStore {
 				if (event.source !== "compact") {
 					entry.turnActive = false;
 					entry.backgroundTasks = 0;
+					entry.scheduledWakeups = 0;
 					entry.blockers.clear();
 				}
 				break;
@@ -189,10 +196,12 @@ export class SessionStore {
 				// Documented for the main conversation only; inside a subagent it would say nothing about the turn.
 				if (isMain) {
 					entry.turnActive = false;
-					// The turn that just ended may have started tasks or been started by one finishing, so what
-					// was known before it is out of date. `Stop` says what is in flight now; `StopFailure` does
-					// not, and neither did `Stop` before Claude Code reported background tasks.
-					entry.backgroundTasks = countBackgroundTasks(event) ?? 0;
+					// The turn that just ended may have started tasks or been started by one finishing, and the
+					// same goes for wakeups, so what was known before it is out of date. `Stop` says what is in
+					// flight and what is scheduled now; `StopFailure` does not, and neither did `Stop` before
+					// Claude Code reported them.
+					entry.backgroundTasks = countEntries(event.background_tasks) ?? 0;
+					entry.scheduledWakeups = countEntries(event.session_crons) ?? 0;
 				}
 				this.#clearBlockers(entry, agent);
 				break;
@@ -200,10 +209,12 @@ export class SessionStore {
 			case "Interrupt":
 				// The user stepped in, so no prompt is left open, in whichever conversation it was. Forgetting a
 				// prompt by mistake corrects itself at the next event; keeping one by mistake never would.
-				// The same goes for background tasks: the interrupt does not say which are left. A task that is
-				// still in flight starts a turn when it finishes, which ends with a `Stop` that does say.
+				// The same goes for background tasks and scheduled wakeups: the interrupt does not say which are
+				// left. A task that is still in flight starts a turn when it finishes, and so does a wakeup
+				// when it fires; that turn ends with a `Stop` that does say.
 				entry.turnActive = false;
 				entry.backgroundTasks = 0;
+				entry.scheduledWakeups = 0;
 				entry.blockers.clear();
 				break;
 
@@ -248,8 +259,10 @@ export class SessionStore {
 				if (!isMain) {
 					this.#clearBlockers(entry, agent);
 				}
-				// Carries the session's background tasks, like `Stop`: the latest word on them, whenever it comes.
-				entry.backgroundTasks = countBackgroundTasks(event) ?? entry.backgroundTasks;
+				// Carries the session's background tasks and wakeups, like `Stop`: the latest word on them,
+				// whenever it comes.
+				entry.backgroundTasks = countEntries(event.background_tasks) ?? entry.backgroundTasks;
+				entry.scheduledWakeups = countEntries(event.session_crons) ?? entry.scheduledWakeups;
 				break;
 
 			case "Elicitation":
@@ -304,6 +317,7 @@ export class SessionStore {
 				state: reported.state,
 				turnActive: false,
 				backgroundTasks: 0,
+				scheduledWakeups: 0,
 				blockers: new Map(),
 			};
 			this.#entries.set(reported.id, entry);
@@ -486,15 +500,16 @@ export class SessionStore {
 	}
 
 	/**
-	 * Recomputes a session's state from its turn, its background tasks and its blockers.
+	 * Recomputes a session's state from its turn, its background tasks, its scheduled wakeups and its blockers.
 	 * @param entry Session.
 	 * @param now Current time.
 	 * @returns `true` when the state changed.
 	 */
 	#deriveState(entry: Entry, now: number): boolean {
-		// A session whose turn is over is still at work while a task it left in the background is in flight: it
-		// carries on by itself when the task finishes, without anyone at the keyboard.
-		const working = entry.turnActive || entry.backgroundTasks > 0;
+		// A session whose turn is over is still at work while a task it left in the background is in flight, or
+		// while it has a wakeup scheduled: it carries on by itself when the task finishes or the wakeup fires,
+		// without anyone at the keyboard.
+		const working = entry.turnActive || entry.backgroundTasks > 0 || entry.scheduledWakeups > 0;
 		const state: SessionState = entry.blockers.size > 0 ? "waiting" : working ? "running" : "idle";
 		if (state === entry.state) {
 			return false;
@@ -535,13 +550,14 @@ export class SessionStore {
 }
 
 /**
- * Counts the background tasks an event reports as in flight: commands, subagents, monitors and the like that the
- * session started and did not wait for. `Stop` and `SubagentStop` list them, one entry per task in flight.
- * @param event The event.
- * @returns The number of tasks, or `undefined` when the event does not say.
+ * Counts the entries of one of the lists in which `Stop` and `SubagentStop` say what will bring the session back
+ * to work: `background_tasks`, with an entry per command, subagent, monitor and the like that it started and did
+ * not wait for; and `session_crons`, with an entry per wakeup it scheduled for itself.
+ * @param list The list, as the payload has it.
+ * @returns The number of entries, or `undefined` when the event does not say.
  */
-function countBackgroundTasks(event: HookEvent): number | undefined {
-	return Array.isArray(event.background_tasks) ? event.background_tasks.length : undefined;
+function countEntries(list: unknown): number | undefined {
+	return Array.isArray(list) ? list.length : undefined;
 }
 
 /**
@@ -602,6 +618,7 @@ function toSession(entry: Entry): Session {
 		lastEventAt: entry.lastEventAt,
 		stateSince: entry.stateSince,
 		backgroundTasks: entry.backgroundTasks,
+		scheduledWakeups: entry.scheduledWakeups,
 		process: entry.process ? { ...entry.process } : undefined,
 	};
 }

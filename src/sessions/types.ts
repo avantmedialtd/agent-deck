@@ -7,8 +7,8 @@ export type Agent = "claude" | "opencode";
 
 /**
  * What a session is doing, from the point of view of the person at the keyboard.
- * - `running`: a turn is in progress, or the last one left tasks in the background that will bring the agent back
- *   to work by themselves when they finish.
+ * - `running`: a turn is in progress, or the last one left something that will bring the agent back to work by
+ *   itself: tasks in the background, or a wakeup it scheduled.
  * - `waiting`: the agent is blocked on the user (permission prompt, question, plan approval, MCP elicitation).
  * - `idle`: the turn has finished, or the session has only just started.
  */
@@ -54,6 +54,12 @@ export type Session = {
 	 * ended. Always 0 for agents other than Claude Code.
 	 */
 	readonly backgroundTasks: number;
+
+	/**
+	 * How many wakeups the session had scheduled for itself when its last turn ended: one-off ones, the next
+	 * iteration of a loop, and recurring ones. Always 0 for agents other than Claude Code.
+	 */
+	readonly scheduledWakeups: number;
 
 	/** The owning process, once identified. OpenCode sessions have none: they live in a service shared by all of them. */
 	readonly process?: SessionProcess;
@@ -110,6 +116,8 @@ export type HookEvent = {
 	 * Claude Code could not tell, and in versions that do not report them.
 	 */
 	background_tasks?: unknown;
+	/** `Stop` and `SubagentStop`: the wakeups the session has scheduled for itself, one entry each. Absent likewise. */
+	session_crons?: unknown;
 	/** `PostToolUseFailure`: whether the failure was caused by a user interrupt. */
 	is_interrupt?: boolean;
 	/** `Elicitation` and `ElicitationResult`. */
