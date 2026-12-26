@@ -450,6 +450,133 @@ describe("subagents", () => {
 	});
 });
 
+describe("background tasks", () => {
+	const shell = { id: "b1", type: "shell", status: "running", description: "Run the tests", command: "npm test" };
+	const subagent = { id: "a1", type: "subagent", status: "running", description: "Review", agent_type: "Explore" };
+
+	/** Builds a `Stop` that reports the given tasks as in flight. */
+	const stop = (...tasks: unknown[]) => event("Stop", { background_tasks: tasks });
+
+	it("keeps running after the turn ends while a task it started is in flight", () => {
+		const { store } = setup();
+		expect(counts(store, [event("UserPromptSubmit"), stop(shell)])).toEqual({ running: 1, waiting: 0, idle: 0 });
+		expect(store.get("s1")).toMatchObject({ state: "running", backgroundTasks: 1 });
+	});
+
+	it("is idle once the turn the finished task started ends with nothing in flight", () => {
+		const { store } = setup();
+		expect(counts(store, [event("UserPromptSubmit"), stop(shell), event("UserPromptSubmit"), stop()])).toEqual({
+			running: 0,
+			waiting: 0,
+			idle: 1,
+		});
+		expect(store.get("s1")?.backgroundTasks).toBe(0);
+	});
+
+	it("keeps running for as long as any task is left", () => {
+		const { store } = setup();
+		expect(counts(store, [event("UserPromptSubmit"), stop(shell, subagent)])).toEqual({ running: 1, waiting: 0, idle: 0 });
+		expect(counts(store, [event("UserPromptSubmit"), stop(shell)])).toEqual({ running: 1, waiting: 0, idle: 0 });
+		expect(counts(store, [event("UserPromptSubmit"), stop()])).toEqual({ running: 0, waiting: 0, idle: 1 });
+	});
+
+	it("does not change state between the turn and the wait for its task, so nothing flickers", () => {
+		const { clock, store } = setup();
+		store.apply(event("UserPromptSubmit"));
+		const listener = vi.fn();
+		store.subscribe(listener);
+		clock.now = 5_000;
+		store.apply(stop(shell));
+		expect(listener).not.toHaveBeenCalled();
+		expect(store.get("s1")?.stateSince).toBe(1_000);
+	});
+
+	it("is idle after a Stop that lists no tasks, as Claude Code sent it before it reported them", () => {
+		const { store } = setup();
+		expect(counts(store, [event("UserPromptSubmit"), stop(shell), event("UserPromptSubmit"), event("Stop")])).toEqual({
+			running: 0,
+			waiting: 0,
+			idle: 1,
+		});
+	});
+
+	it("ignores a list of tasks that is not a list", () => {
+		const { store } = setup();
+		expect(counts(store, [event("UserPromptSubmit"), event("Stop", { background_tasks: "shell" })])).toEqual({
+			running: 0,
+			waiting: 0,
+			idle: 1,
+		});
+	});
+
+	it.each(["StopFailure", "Interrupt"])("forgets the tasks on %s, which does not say which are left", (name) => {
+		const { store } = setup();
+		expect(counts(store, [event("UserPromptSubmit"), stop(shell), event("UserPromptSubmit"), event(name)])).toEqual({
+			running: 0,
+			waiting: 0,
+			idle: 1,
+		});
+	});
+
+	it("forgets the tasks when the session is resumed, but not when it is compacted", () => {
+		const { store } = setup();
+		expect(counts(store, [event("UserPromptSubmit"), stop(shell), event("SessionStart", { source: "compact" })])).toEqual({
+			running: 1,
+			waiting: 0,
+			idle: 0,
+		});
+		expect(counts(store, [event("SessionStart", { source: "resume" })])).toEqual({ running: 0, waiting: 0, idle: 1 });
+	});
+
+	it("keeps running through idle_prompt: nothing was typed, but the task is still in flight", () => {
+		const { store } = setup();
+		expect(
+			counts(store, [event("UserPromptSubmit"), stop(shell), event("Notification", { notification_type: "idle_prompt" })]),
+		).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+
+	it("takes the tasks a SubagentStop lists as the latest word", () => {
+		const { store } = setup();
+		const inAgent = { agent_id: "agent-1" };
+		expect(counts(store, [event("UserPromptSubmit"), stop(subagent)])).toEqual({ running: 1, waiting: 0, idle: 0 });
+		// One that does not list them changes nothing.
+		expect(counts(store, [event("SubagentStop", inAgent)])).toEqual({ running: 1, waiting: 0, idle: 0 });
+		expect(counts(store, [event("SubagentStop", { ...inAgent, background_tasks: [] })])).toEqual({
+			running: 0,
+			waiting: 0,
+			idle: 1,
+		});
+	});
+
+	it("is left alone by a Stop that comes from a subagent", () => {
+		const { store } = setup();
+		expect(
+			counts(store, [event("UserPromptSubmit"), stop(shell), event("Stop", { agent_id: "agent-1", background_tasks: [] })]),
+		).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+
+	it("waits on a background subagent's prompt, and runs again once it is answered", () => {
+		const { store } = setup();
+		const inAgent = { agent_id: "agent-1" };
+		expect(
+			counts(store, [event("UserPromptSubmit"), stop(subagent), event("PermissionRequest", { ...bash, ...inAgent })]),
+		).toEqual({ running: 0, waiting: 1, idle: 0 });
+		expect(counts(store, [event("PostToolUse", { ...bash, ...inAgent })])).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+
+	it("counts each session's tasks on their own", () => {
+		const { store } = setup();
+		expect(
+			counts(store, [
+				event("UserPromptSubmit"),
+				stop(shell),
+				event("UserPromptSubmit", { session_id: "s2" }),
+				event("Stop", { session_id: "s2", background_tasks: [] }),
+			]),
+		).toEqual({ running: 1, waiting: 0, idle: 1 });
+	});
+});
+
 describe("timing", () => {
 	it("records when the session was last heard from and when its state changed", () => {
 		const { clock, store } = setup();
@@ -572,6 +699,7 @@ describe("sessions reported by other agents", () => {
 			firstSeenAt: 1_000,
 			lastEventAt: 1_000,
 			stateSince: 1_000,
+			backgroundTasks: 0,
 			process: undefined,
 		});
 		expect(store.get("s1")?.agent).toBe("claude");

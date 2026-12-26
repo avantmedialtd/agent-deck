@@ -70,6 +70,11 @@ type Entry = {
 	state: SessionState;
 	/** Whether a turn of the main conversation is in progress. */
 	turnActive: boolean;
+	/**
+	 * How many background tasks were in flight when the session last said so, which it does as a turn ends. Only
+	 * meaningful between turns: while one is in progress the session is running anyway.
+	 */
+	backgroundTasks: number;
 	/** Open blockers by key, in the order they were raised. */
 	blockers: Map<string, Blocker>;
 	process?: SessionProcess;
@@ -83,9 +88,10 @@ type Entry = {
  * {@link SessionStore.snapshot} or {@link SessionStore.subscribe}. It knows nothing about Stream Deck, so further
  * actions (a dial that lists sessions, for example) can subscribe to the same instance.
  *
- * A Claude Code session's state is derived from two facts: whether a turn is in progress, and which prompts are
- * currently open. Prompts are tracked individually because a session can run several conversations at once
- * (subagents), and one of them finishing a tool call says nothing about a prompt another one is blocked on.
+ * A Claude Code session's state is derived from three facts: whether a turn is in progress, whether the last turn
+ * left tasks running in the background, and which prompts are currently open. Prompts are tracked individually
+ * because a session can run several conversations at once (subagents), and one of them finishing a tool call says
+ * nothing about a prompt another one is blocked on.
  */
 export class SessionStore {
 	readonly #entries = new Map<string, Entry>();
@@ -148,6 +154,7 @@ export class SessionStore {
 				stateSince: now,
 				state: "idle",
 				turnActive: false,
+				backgroundTasks: 0,
 				blockers: new Map(),
 			};
 			this.#entries.set(id, entry);
@@ -167,6 +174,7 @@ export class SessionStore {
 				// Compaction restarts the session mid-turn; it says nothing about whether the turn is over.
 				if (event.source !== "compact") {
 					entry.turnActive = false;
+					entry.backgroundTasks = 0;
 					entry.blockers.clear();
 				}
 				break;
@@ -181,6 +189,10 @@ export class SessionStore {
 				// Documented for the main conversation only; inside a subagent it would say nothing about the turn.
 				if (isMain) {
 					entry.turnActive = false;
+					// The turn that just ended may have started tasks or been started by one finishing, so what
+					// was known before it is out of date. `Stop` says what is in flight now; `StopFailure` does
+					// not, and neither did `Stop` before Claude Code reported background tasks.
+					entry.backgroundTasks = countBackgroundTasks(event) ?? 0;
 				}
 				this.#clearBlockers(entry, agent);
 				break;
@@ -188,7 +200,10 @@ export class SessionStore {
 			case "Interrupt":
 				// The user stepped in, so no prompt is left open, in whichever conversation it was. Forgetting a
 				// prompt by mistake corrects itself at the next event; keeping one by mistake never would.
+				// The same goes for background tasks: the interrupt does not say which are left. A task that is
+				// still in flight starts a turn when it finishes, which ends with a `Stop` that does say.
 				entry.turnActive = false;
+				entry.backgroundTasks = 0;
 				entry.blockers.clear();
 				break;
 
@@ -233,6 +248,8 @@ export class SessionStore {
 				if (!isMain) {
 					this.#clearBlockers(entry, agent);
 				}
+				// Carries the session's background tasks, like `Stop`: the latest word on them, whenever it comes.
+				entry.backgroundTasks = countBackgroundTasks(event) ?? entry.backgroundTasks;
 				break;
 
 			case "Elicitation":
@@ -286,6 +303,7 @@ export class SessionStore {
 				stateSince: now,
 				state: reported.state,
 				turnActive: false,
+				backgroundTasks: 0,
 				blockers: new Map(),
 			};
 			this.#entries.set(reported.id, entry);
@@ -468,13 +486,16 @@ export class SessionStore {
 	}
 
 	/**
-	 * Recomputes a session's state from its turn and blockers.
+	 * Recomputes a session's state from its turn, its background tasks and its blockers.
 	 * @param entry Session.
 	 * @param now Current time.
 	 * @returns `true` when the state changed.
 	 */
 	#deriveState(entry: Entry, now: number): boolean {
-		const state: SessionState = entry.blockers.size > 0 ? "waiting" : entry.turnActive ? "running" : "idle";
+		// A session whose turn is over is still at work while a task it left in the background is in flight: it
+		// carries on by itself when the task finishes, without anyone at the keyboard.
+		const working = entry.turnActive || entry.backgroundTasks > 0;
+		const state: SessionState = entry.blockers.size > 0 ? "waiting" : working ? "running" : "idle";
 		if (state === entry.state) {
 			return false;
 		}
@@ -511,6 +532,16 @@ export class SessionStore {
 			}
 		}
 	}
+}
+
+/**
+ * Counts the background tasks an event reports as in flight: commands, subagents, monitors and the like that the
+ * session started and did not wait for. `Stop` and `SubagentStop` list them, one entry per task in flight.
+ * @param event The event.
+ * @returns The number of tasks, or `undefined` when the event does not say.
+ */
+function countBackgroundTasks(event: HookEvent): number | undefined {
+	return Array.isArray(event.background_tasks) ? event.background_tasks.length : undefined;
 }
 
 /**
@@ -570,6 +601,7 @@ function toSession(entry: Entry): Session {
 		firstSeenAt: entry.firstSeenAt,
 		lastEventAt: entry.lastEventAt,
 		stateSince: entry.stateSince,
+		backgroundTasks: entry.backgroundTasks,
 		process: entry.process ? { ...entry.process } : undefined,
 	};
 }

@@ -7,7 +7,8 @@ export type Agent = "claude" | "opencode";
 
 /**
  * What a session is doing, from the point of view of the person at the keyboard.
- * - `running`: a turn is in progress.
+ * - `running`: a turn is in progress, or the last one left tasks in the background that will bring the agent back
+ *   to work by themselves when they finish.
  * - `waiting`: the agent is blocked on the user (permission prompt, question, plan approval, MCP elicitation).
  * - `idle`: the turn has finished, or the session has only just started.
  */
@@ -47,6 +48,12 @@ export type Session = {
 
 	/** When the session entered its current state, in epoch milliseconds. */
 	readonly stateSince: number;
+
+	/**
+	 * How many background tasks (commands, subagents, monitors, ...) the session had in flight when its last turn
+	 * ended. Always 0 for agents other than Claude Code.
+	 */
+	readonly backgroundTasks: number;
 
 	/** The owning process, once identified. OpenCode sessions have none: they live in a service shared by all of them. */
 	readonly process?: SessionProcess;
@@ -98,6 +105,11 @@ export type HookEvent = {
 	/** Tool events. */
 	tool_name?: string;
 	tool_input?: unknown;
+	/**
+	 * `Stop` and `SubagentStop`: the session's background tasks that are in flight, one entry each. Absent when
+	 * Claude Code could not tell, and in versions that do not report them.
+	 */
+	background_tasks?: unknown;
 	/** `PostToolUseFailure`: whether the failure was caused by a user interrupt. */
 	is_interrupt?: boolean;
 	/** `Elicitation` and `ElicitationResult`. */

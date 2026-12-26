@@ -137,5 +137,7 @@ export class SessionMonitor {
  */
 function describe({ event }: HookRequest): string {
 	const detail = event.notification_type ?? event.tool_name ?? event.source;
-	return `${event.hook_event_name}${detail ? `:${detail}` : ""}${event.agent_id ? " in subagent" : ""}`;
+	const tasks = Array.isArray(event.background_tasks) ? event.background_tasks.length : 0;
+	const background = tasks > 0 ? `, ${tasks} background task${tasks === 1 ? "" : "s"} in flight` : "";
+	return `${event.hook_event_name}${detail ? `:${detail}` : ""}${event.agent_id ? " in subagent" : ""}${background}`;
 }
