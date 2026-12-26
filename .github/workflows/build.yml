@@ -15,8 +15,8 @@ concurrency:
 jobs:
   build:
     name: Test, build and package
-    # The plugin is for macOS only, and its tests read real processes with the system's ps.
-    runs-on: macos-latest
+    # The plugin itself is for macOS only, but nothing in the tests or the build needs macOS.
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
