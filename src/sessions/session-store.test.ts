@@ -1,0 +1,556 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { SessionStore } from "./session-store";
+import type { HookEvent, SessionSnapshot } from "./types";
+
+/** Builds a store with a clock the test controls. */
+function setup() {
+	const clock = { now: 1_000 };
+	const store = new SessionStore({ now: () => clock.now });
+	return { clock, store };
+}
+
+/** Builds a hook payload. */
+function event(name: string, fields: Partial<HookEvent> = {}): HookEvent {
+	return { hook_event_name: name, session_id: "s1", cwd: "/work/project", ...fields };
+}
+
+/** Feeds a sequence of events to a store and returns the counts shown on the key. */
+function counts(store: SessionStore, events: HookEvent[]) {
+	for (const each of events) {
+		store.apply(each);
+	}
+
+	const { running, waiting, idle } = store.snapshot().counts;
+	return { running, waiting, idle };
+}
+
+const bash = { tool_name: "Bash", tool_input: { command: "npm test", description: "Run tests" } };
+
+describe("session lifecycle", () => {
+	it("starts with no sessions", () => {
+		const { store } = setup();
+		expect(store.snapshot()).toEqual({ sessions: [], counts: { running: 0, waiting: 0, idle: 0, total: 0 } });
+	});
+
+	it("is idle after SessionStart", () => {
+		const { store } = setup();
+		expect(counts(store, [event("SessionStart", { source: "startup" })])).toEqual({ running: 0, waiting: 0, idle: 1 });
+		expect(store.get("s1")).toMatchObject({ id: "s1", state: "idle", cwd: "/work/project", firstSeenAt: 1_000 });
+	});
+
+	it("runs from UserPromptSubmit until Stop", () => {
+		const { store } = setup();
+		expect(counts(store, [event("SessionStart"), event("UserPromptSubmit")])).toEqual({ running: 1, waiting: 0, idle: 0 });
+		expect(counts(store, [event("PostToolUse", bash), event("PostToolBatch")])).toEqual({ running: 1, waiting: 0, idle: 0 });
+		expect(counts(store, [event("Stop")])).toEqual({ running: 0, waiting: 0, idle: 1 });
+	});
+
+	it.each(["StopFailure", "Interrupt"])("is idle after %s", (name) => {
+		const { store } = setup();
+		expect(counts(store, [event("UserPromptSubmit"), event(name)])).toEqual({ running: 0, waiting: 0, idle: 1 });
+	});
+
+	it("is removed on SessionEnd", () => {
+		const { store } = setup();
+		expect(counts(store, [event("SessionStart"), event("UserPromptSubmit"), event("SessionEnd")])).toEqual({
+			running: 0,
+			waiting: 0,
+			idle: 0,
+		});
+		expect(store.get("s1")).toBeUndefined();
+		expect(store.snapshot().counts.total).toBe(0);
+	});
+
+	it("keeps running through a compaction, which restarts the session mid-turn", () => {
+		const { store } = setup();
+		expect(counts(store, [event("UserPromptSubmit"), event("SessionStart", { source: "compact" })])).toEqual({
+			running: 1,
+			waiting: 0,
+			idle: 0,
+		});
+	});
+
+	it("resets to idle when a session is resumed", () => {
+		const { store } = setup();
+		expect(counts(store, [event("UserPromptSubmit"), event("SessionStart", { source: "resume" })])).toEqual({
+			running: 0,
+			waiting: 0,
+			idle: 1,
+		});
+	});
+
+	it("counts each session separately", () => {
+		const { store } = setup();
+		expect(
+			counts(store, [
+				event("UserPromptSubmit", { session_id: "a" }),
+				event("UserPromptSubmit", { session_id: "b" }),
+				event("SessionStart", { session_id: "c" }),
+				event("PermissionRequest", { session_id: "b", ...bash }),
+			]),
+		).toEqual({ running: 1, waiting: 1, idle: 1 });
+		expect(store.snapshot().counts.total).toBe(3);
+	});
+
+	it("ignores payloads without a session id or event name", () => {
+		const { store } = setup();
+		store.apply({ hook_event_name: "Stop" } as HookEvent);
+		store.apply({ session_id: "s1" } as HookEvent);
+		store.apply(null as unknown as HookEvent);
+		expect(store.snapshot().counts.total).toBe(0);
+	});
+
+	it("does not create a session from SessionEnd", () => {
+		const { store } = setup();
+		store.apply(event("SessionEnd"));
+		expect(store.snapshot().counts.total).toBe(0);
+	});
+});
+
+describe("events that arrive after a session ended", () => {
+	it("ignores stragglers, which would otherwise bring the session back", () => {
+		const { clock, store } = setup();
+		store.apply(event("UserPromptSubmit"));
+		store.apply(event("SessionEnd"));
+
+		clock.now += 500;
+		expect(store.apply(event("PostToolUse", bash))).toBeUndefined();
+		expect(store.apply(event("Stop"))).toBeUndefined();
+		expect(store.snapshot().counts.total).toBe(0);
+	});
+
+	it("lets a new SessionStart bring the session back at once, as when it is resumed", () => {
+		const { clock, store } = setup();
+		store.apply(event("UserPromptSubmit"));
+		store.apply(event("SessionEnd"));
+
+		clock.now += 500;
+		expect(counts(store, [event("SessionStart", { source: "resume" }), event("UserPromptSubmit")])).toEqual({
+			running: 1,
+			waiting: 0,
+			idle: 0,
+		});
+	});
+
+	it("accepts events for the id again once the grace period is over", () => {
+		const { clock, store } = setup();
+		store.apply(event("SessionEnd"));
+
+		clock.now += 10_000;
+		expect(counts(store, [event("UserPromptSubmit")])).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+
+	it("does not hold other sessions back", () => {
+		const { store } = setup();
+		store.apply(event("SessionEnd"));
+		expect(counts(store, [event("UserPromptSubmit", { session_id: "other" })])).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+});
+
+describe("repopulating after a plugin restart", () => {
+	it("treats a main-conversation tool call of an unknown session as a turn in progress", () => {
+		const { store } = setup();
+		expect(counts(store, [event("PostToolUse", bash)])).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+
+	it("treats a subagent tool call of an unknown session as idle: the main turn may be over", () => {
+		const { store } = setup();
+		expect(counts(store, [event("PostToolUse", { ...bash, agent_id: "agent-1" })])).toEqual({
+			running: 0,
+			waiting: 0,
+			idle: 1,
+		});
+	});
+
+	it("picks up a permission prompt of an unknown session", () => {
+		const { store } = setup();
+		expect(counts(store, [event("PermissionRequest", bash)])).toEqual({ running: 0, waiting: 1, idle: 0 });
+		expect(counts(store, [event("PostToolUse", bash)])).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+});
+
+describe("waiting on a permission prompt", () => {
+	it("waits from PermissionRequest until the tool call completes", () => {
+		const { store } = setup();
+		expect(counts(store, [event("UserPromptSubmit"), event("PermissionRequest", bash)])).toEqual({
+			running: 0,
+			waiting: 1,
+			idle: 0,
+		});
+		expect(counts(store, [event("PostToolUse", bash)])).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+
+	it("goes back to running when the tool call fails", () => {
+		const { store } = setup();
+		expect(
+			counts(store, [event("UserPromptSubmit"), event("PermissionRequest", bash), event("PostToolUseFailure", bash)]),
+		).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+
+	it("matches the tool call whatever the order of the input's keys", () => {
+		const { store } = setup();
+		const reordered = { tool_name: "Bash", tool_input: { description: "Run tests", command: "npm test" } };
+		expect(
+			counts(store, [event("UserPromptSubmit"), event("PermissionRequest", bash), event("PostToolUse", reordered)]),
+		).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+
+	it("stops waiting at the end of the batch when the input was edited before the call ran", () => {
+		const { store } = setup();
+		const edited = { tool_name: "Bash", tool_input: { command: "npm test -- --run" } };
+		expect(
+			counts(store, [event("UserPromptSubmit"), event("PermissionRequest", bash), event("PostToolUse", edited)]),
+		).toEqual({ running: 0, waiting: 1, idle: 0 });
+		expect(counts(store, [event("PostToolBatch")])).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+
+	it("keeps waiting while another call of the same tool completes", () => {
+		const { store } = setup();
+		const prompted = { tool_name: "Read", tool_input: { file_path: "/etc/hosts" } };
+		const allowed = { tool_name: "Read", tool_input: { file_path: "/work/project/a.ts" } };
+		expect(
+			counts(store, [event("UserPromptSubmit"), event("PermissionRequest", prompted), event("PostToolUse", allowed)]),
+		).toEqual({ running: 0, waiting: 1, idle: 0 });
+		expect(counts(store, [event("PostToolUse", prompted)])).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+
+	it("keeps waiting while other tool calls of the same batch complete", () => {
+		const { store } = setup();
+		const read = { tool_name: "Read", tool_input: { file_path: "/work/project/a.ts" } };
+		expect(
+			counts(store, [event("UserPromptSubmit"), event("PermissionRequest", bash), event("PostToolUse", read)]),
+		).toEqual({ running: 0, waiting: 1, idle: 0 });
+	});
+
+	it("keeps waiting until every prompt is answered", () => {
+		const { store } = setup();
+		const other = { tool_name: "Bash", tool_input: { command: "git push" } };
+		expect(
+			counts(store, [
+				event("UserPromptSubmit"),
+				event("PermissionRequest", bash),
+				event("PermissionRequest", other),
+				event("PostToolUse", bash),
+			]),
+		).toEqual({ running: 0, waiting: 1, idle: 0 });
+		expect(counts(store, [event("PostToolUse", other)])).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+
+	it("stops waiting when the batch resolves without the tool running (denied with feedback)", () => {
+		const { store } = setup();
+		expect(
+			counts(store, [event("UserPromptSubmit"), event("PermissionRequest", bash), event("PostToolBatch")]),
+		).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+
+	it("is idle when the prompt is dismissed with an interrupt", () => {
+		const { store } = setup();
+		expect(
+			counts(store, [
+				event("UserPromptSubmit"),
+				event("PermissionRequest", bash),
+				event("Interrupt"),
+				event("PostToolUseFailure", { ...bash, is_interrupt: true }),
+			]),
+		).toEqual({ running: 0, waiting: 0, idle: 1 });
+	});
+
+	it("stops waiting when the turn ends or a new prompt is submitted", () => {
+		const first = setup();
+		expect(
+			counts(first.store, [event("UserPromptSubmit"), event("PermissionRequest", bash), event("Stop")]),
+		).toEqual({ running: 0, waiting: 0, idle: 1 });
+
+		const second = setup();
+		expect(
+			counts(second.store, [event("UserPromptSubmit"), event("PermissionRequest", bash), event("UserPromptSubmit")]),
+		).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+});
+
+describe("waiting on a question or plan approval", () => {
+	it.each(["AskUserQuestion", "ExitPlanMode"])("waits from PreToolUse of %s until it completes", (tool) => {
+		const { store } = setup();
+		const call = { tool_name: tool, tool_input: { questions: [{ question: "Which one?" }] } };
+		expect(counts(store, [event("UserPromptSubmit"), event("PreToolUse", call)])).toEqual({
+			running: 0,
+			waiting: 1,
+			idle: 0,
+		});
+		// A PermissionRequest for the same call is the same prompt, not a second one.
+		expect(counts(store, [event("PermissionRequest", call)])).toEqual({ running: 0, waiting: 1, idle: 0 });
+		expect(counts(store, [event("PostToolUse", call)])).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+
+	it("does not wait on PreToolUse of other tools", () => {
+		const { store } = setup();
+		expect(counts(store, [event("UserPromptSubmit"), event("PreToolUse", bash)])).toEqual({
+			running: 1,
+			waiting: 0,
+			idle: 0,
+		});
+	});
+});
+
+describe("notifications", () => {
+	it.each(["permission_prompt", "elicitation_dialog", "elicitation_url_dialog"])("waits on %s", (type) => {
+		const { store } = setup();
+		expect(counts(store, [event("UserPromptSubmit"), event("Notification", { notification_type: type })])).toEqual({
+			running: 0,
+			waiting: 1,
+			idle: 0,
+		});
+		expect(counts(store, [event("PostToolUse", bash)])).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+
+	it.each(["auth_success", "agent_needs_input", "agent_completed", "quota_auto_resume_fired", "plugin_notification"])(
+		"does not wait on %s",
+		(type) => {
+			const { store } = setup();
+			expect(counts(store, [event("UserPromptSubmit"), event("Notification", { notification_type: type })])).toEqual({
+				running: 1,
+				waiting: 0,
+				idle: 0,
+			});
+		},
+	);
+
+	it("treats idle_prompt as idle, not as waiting", () => {
+		const { store } = setup();
+		expect(counts(store, [event("UserPromptSubmit"), event("Notification", { notification_type: "idle_prompt" })])).toEqual({
+			running: 0,
+			waiting: 0,
+			idle: 1,
+		});
+	});
+
+	it("does not count a prompt twice when its notification follows the PermissionRequest", () => {
+		const { store } = setup();
+		expect(
+			counts(store, [
+				event("UserPromptSubmit"),
+				event("PermissionRequest", bash),
+				event("Notification", { notification_type: "permission_prompt" }),
+				event("PostToolUse", bash),
+			]),
+		).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+});
+
+describe("MCP elicitation", () => {
+	const elicitation = { mcp_server_name: "github", elicitation_id: "e1" };
+
+	it("waits from Elicitation until ElicitationResult", () => {
+		const { store } = setup();
+		expect(counts(store, [event("UserPromptSubmit"), event("Elicitation", elicitation)])).toEqual({
+			running: 0,
+			waiting: 1,
+			idle: 0,
+		});
+		expect(counts(store, [event("Notification", { notification_type: "elicitation_dialog" })])).toEqual({
+			running: 0,
+			waiting: 1,
+			idle: 0,
+		});
+		expect(counts(store, [event("ElicitationResult", elicitation)])).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+
+	it("stops waiting when the result carries no elicitation id", () => {
+		const { store } = setup();
+		expect(
+			counts(store, [
+				event("UserPromptSubmit"),
+				event("Elicitation", elicitation),
+				event("ElicitationResult", { mcp_server_name: "github" }),
+			]),
+		).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+});
+
+describe("subagents", () => {
+	const inAgent = { agent_id: "agent-1" };
+
+	it("does not stop waiting on the main conversation when a subagent completes a tool call", () => {
+		const { store } = setup();
+		const read = { tool_name: "Read", tool_input: { file_path: "/work/project/a.ts" } };
+		expect(
+			counts(store, [
+				event("UserPromptSubmit"),
+				event("PermissionRequest", bash),
+				event("PostToolUse", { ...read, ...inAgent }),
+				event("PostToolBatch", inAgent),
+			]),
+		).toEqual({ running: 0, waiting: 1, idle: 0 });
+	});
+
+	it("waits on a subagent's prompt and resumes when it is answered", () => {
+		const { store } = setup();
+		expect(counts(store, [event("UserPromptSubmit"), event("PermissionRequest", { ...bash, ...inAgent })])).toEqual({
+			running: 0,
+			waiting: 1,
+			idle: 0,
+		});
+		// The same tool call in the main conversation is a different call.
+		expect(counts(store, [event("PostToolUse", bash)])).toEqual({ running: 0, waiting: 1, idle: 0 });
+		expect(counts(store, [event("PostToolUse", { ...bash, ...inAgent })])).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+
+	it("keeps waiting on a background subagent's prompt after the main turn ends", () => {
+		const { store } = setup();
+		expect(
+			counts(store, [event("UserPromptSubmit"), event("PermissionRequest", { ...bash, ...inAgent }), event("Stop")]),
+		).toEqual({ running: 0, waiting: 1, idle: 0 });
+		expect(counts(store, [event("PostToolUse", { ...bash, ...inAgent })])).toEqual({ running: 0, waiting: 0, idle: 1 });
+	});
+
+	it("stops waiting on a subagent's prompt when the subagent stops", () => {
+		const { store } = setup();
+		expect(
+			counts(store, [
+				event("UserPromptSubmit"),
+				event("PermissionRequest", { ...bash, ...inAgent }),
+				event("SubagentStop", inAgent),
+			]),
+		).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+
+	it("stops waiting on a subagent's prompt when the user interrupts", () => {
+		const { store } = setup();
+		expect(
+			counts(store, [event("UserPromptSubmit"), event("PermissionRequest", { ...bash, ...inAgent }), event("Interrupt")]),
+		).toEqual({ running: 0, waiting: 0, idle: 1 });
+	});
+
+	it.each(["Stop", "StopFailure"])("does not end the main turn on a %s that comes from a subagent", (name) => {
+		const { store } = setup();
+		expect(
+			counts(store, [
+				event("UserPromptSubmit"),
+				event("PermissionRequest", bash),
+				event("PermissionRequest", { ...bash, ...inAgent }),
+				event(name, inAgent),
+			]),
+		).toEqual({ running: 0, waiting: 1, idle: 0 });
+		expect(counts(store, [event("PostToolUse", bash)])).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+
+	it("does not start a turn because a background subagent is still working", () => {
+		const { store } = setup();
+		expect(
+			counts(store, [event("UserPromptSubmit"), event("Stop"), event("PostToolUse", { ...bash, ...inAgent })]),
+		).toEqual({ running: 0, waiting: 0, idle: 1 });
+	});
+
+	it("keeps the working directory of the main conversation", () => {
+		const { store } = setup();
+		store.apply(event("UserPromptSubmit"));
+		store.apply(event("PostToolUse", { ...bash, ...inAgent, cwd: "/work/project/.worktrees/x" }));
+		expect(store.get("s1")?.cwd).toBe("/work/project");
+	});
+});
+
+describe("timing", () => {
+	it("records when the session was last heard from and when its state changed", () => {
+		const { clock, store } = setup();
+		store.apply(event("UserPromptSubmit"));
+		clock.now = 5_000;
+		store.apply(event("PostToolUse", bash));
+		expect(store.get("s1")).toMatchObject({ firstSeenAt: 1_000, lastEventAt: 5_000, stateSince: 1_000, state: "running" });
+
+		clock.now = 9_000;
+		store.apply(event("PermissionRequest", bash));
+		expect(store.get("s1")).toMatchObject({ lastEventAt: 9_000, stateSince: 9_000, state: "waiting" });
+	});
+
+	it("finds the session that has been waiting the longest", () => {
+		const { clock, store } = setup();
+		expect(store.longestWaiting()).toBeUndefined();
+
+		store.apply(event("PermissionRequest", { session_id: "late", ...bash }));
+		clock.now = 2_000;
+		store.apply(event("PermissionRequest", { session_id: "later", ...bash }));
+		store.apply(event("UserPromptSubmit", { session_id: "busy" }));
+		expect(store.longestWaiting()?.id).toBe("late");
+
+		// Answering and being asked again puts a session at the back of the queue.
+		clock.now = 3_000;
+		store.apply(event("PostToolUse", { session_id: "late", ...bash }));
+		store.apply(event("PermissionRequest", { session_id: "late", ...bash }));
+		expect(store.longestWaiting()?.id).toBe("later");
+	});
+});
+
+describe("subscriptions", () => {
+	it("notifies with a snapshot when a session appears, changes state or disappears", () => {
+		const { store } = setup();
+		const seen: SessionSnapshot[] = [];
+		store.subscribe((snapshot) => seen.push(snapshot));
+
+		store.apply(event("SessionStart"));
+		store.apply(event("UserPromptSubmit"));
+		store.apply(event("SessionEnd"));
+
+		expect(seen.map((snapshot) => snapshot.counts)).toEqual([
+			{ running: 0, waiting: 0, idle: 1, total: 1 },
+			{ running: 1, waiting: 0, idle: 0, total: 1 },
+			{ running: 0, waiting: 0, idle: 0, total: 0 },
+		]);
+	});
+
+	it("does not notify when nothing visible changed", () => {
+		const { store } = setup();
+		store.apply(event("UserPromptSubmit"));
+		const listener = vi.fn();
+		store.subscribe(listener);
+
+		store.apply(event("PostToolUse", bash));
+		store.apply(event("PostToolBatch"));
+		store.setProcess("s1", { pid: 42, startedAt: "Sat Dec 26 12:00:00 2026" });
+		expect(listener).not.toHaveBeenCalled();
+	});
+
+	it("notifies when the working directory changes", () => {
+		const { store } = setup();
+		store.apply(event("UserPromptSubmit"));
+		const listener = vi.fn();
+		store.subscribe(listener);
+
+		store.apply(event("PostToolUse", { ...bash, cwd: "/work/other" }));
+		expect(listener).toHaveBeenCalledTimes(1);
+		expect(store.get("s1")?.cwd).toBe("/work/other");
+	});
+
+	it("stops notifying after unsubscribing", () => {
+		const { store } = setup();
+		const listener = vi.fn();
+		const unsubscribe = store.subscribe(listener);
+		unsubscribe();
+
+		store.apply(event("SessionStart"));
+		expect(listener).not.toHaveBeenCalled();
+	});
+
+	it("keeps notifying the others when a subscriber throws", () => {
+		const errors: unknown[] = [];
+		const store = new SessionStore({ onListenerError: (error) => errors.push(error) });
+		const listener = vi.fn();
+		store.subscribe(() => {
+			throw new Error("broken subscriber");
+		});
+		store.subscribe(listener);
+
+		store.apply(event("SessionStart"));
+		expect(listener).toHaveBeenCalledTimes(1);
+		expect(errors).toHaveLength(1);
+	});
+
+	it("hands out snapshots that later changes do not affect", () => {
+		const { store } = setup();
+		store.apply(event("UserPromptSubmit"));
+		const snapshot = store.snapshot();
+		store.apply(event("Stop"));
+		expect(snapshot.sessions[0].state).toBe("running");
+		expect(snapshot.counts.running).toBe(1);
+	});
+});
