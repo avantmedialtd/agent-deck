@@ -1,0 +1,49 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Test, build and package
+    # The plugin is for macOS only, and its tests read real processes with the system's ps.
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      # Node.js 24 is what Stream Deck runs the plugin on.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Test
+        run: npm test
+
+      # Type-checks, then bundles.
+      - name: Build
+        run: npm run build
+
+      - name: Validate
+        run: npm run validate
+
+      - name: Package
+        run: npm run pack
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: uk.avantmedia.claude-agents.streamDeckPlugin
+          path: dist/uk.avantmedia.claude-agents.streamDeckPlugin
+          if-no-files-found: error
