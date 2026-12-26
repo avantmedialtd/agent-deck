@@ -10,8 +10,9 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { PLUGIN_UUID } from "../src/config.ts";
+import { PLUGIN_UUID, USAGE_PROVIDERS } from "../src/config.ts";
 import { KEY_IMAGE_SIZE, renderKeyImage } from "../src/render/key-image.ts";
+import { renderUsageImage, USAGE_IMAGE_SIZE } from "../src/render/usage-image.ts";
 
 const root = join(import.meta.dirname, "..", `${PLUGIN_UUID}.sdPlugin`, "imgs");
 
@@ -31,12 +32,29 @@ function glyph(colour: string): string {
 }
 
 /**
- * Wraps the glyph in a square, monochrome icon, as Stream Deck expects for action and category icons.
+ * Draws the glyph of the usage keys, two meters that are partly full, on a 28-unit grid.
+ * @param colour Stroke and fill colour.
+ * @returns SVG elements.
+ */
+function meters(colour: string): string {
+	return (
+		`<g fill="none" stroke="${colour}" stroke-width="2.2" stroke-linejoin="round">` +
+		`<rect x="3" y="6" width="22" height="6" rx="3"/>` +
+		`<rect x="3" y="16" width="22" height="6" rx="3"/>` +
+		`</g>` +
+		`<rect x="3" y="6" width="15" height="6" rx="3" fill="${colour}"/>` +
+		`<rect x="3" y="16" width="9" height="6" rx="3" fill="${colour}"/>`
+	);
+}
+
+/**
+ * Wraps a glyph in a square, monochrome icon, as Stream Deck expects for action and category icons.
  * @param size Edge of the icon in pixels.
+ * @param draw Draws the glyph in a colour.
  * @returns The SVG document.
  */
-function icon(size: number): string {
-	return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 28 28">${glyph("#FFFFFF")}</svg>`;
+function icon(size: number, draw: (colour: string) => string = glyph): string {
+	return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 28 28">${draw("#FFFFFF")}</svg>`;
 }
 
 /**
@@ -95,3 +113,14 @@ writePng("plugin/marketplace@2x.png", marketplace(), 512);
 const idleKey = renderKeyImage({ running: 0, waiting: 0, total: 0 });
 writePng("actions/agents/key.png", idleKey, KEY_IMAGE_SIZE / 2);
 writePng("actions/agents/key@2x.png", idleKey, KEY_IMAGE_SIZE);
+
+// The usage keys, until their first reading: the windows they will show, still empty.
+for (const [folder, provider] of [
+	["claude-usage", USAGE_PROVIDERS.claude],
+	["chatgpt-usage", USAGE_PROVIDERS.chatGpt],
+] as const) {
+	const emptyKey = renderUsageImage(provider, { status: "loading", stale: false, windows: [] }, 0);
+	writeSvg(`actions/${folder}/icon.svg`, icon(20, meters));
+	writePng(`actions/${folder}/key.png`, emptyKey, USAGE_IMAGE_SIZE / 2);
+	writePng(`actions/${folder}/key@2x.png`, emptyKey, USAGE_IMAGE_SIZE);
+}

@@ -20,12 +20,46 @@
 					"ShowTitle": false
 				}
 			]
+		},
+		{
+			"Name": "Claude Usage",
+			"UUID": "uk.avantmedia.agent-deck.claude-usage",
+			"Icon": "imgs/actions/claude-usage/icon",
+			"Tooltip": "Shows how much of your Claude 5-hour and weekly usage limits is spent, for the account Claude Code is signed in with. Press to read it again.",
+			"Controllers": [
+				"Keypad"
+			],
+			"UserTitleEnabled": false,
+			"SupportedInMultiActions": false,
+			"States": [
+				{
+					"Image": "imgs/actions/claude-usage/key",
+					"ShowTitle": false
+				}
+			]
+		},
+		{
+			"Name": "ChatGPT Usage",
+			"UUID": "uk.avantmedia.agent-deck.chatgpt-usage",
+			"Icon": "imgs/actions/chatgpt-usage/icon",
+			"Tooltip": "Shows how much of your ChatGPT 5-hour and weekly usage limits is spent, for the account the Codex CLI is signed in with. Press to read it again.",
+			"Controllers": [
+				"Keypad"
+			],
+			"UserTitleEnabled": false,
+			"SupportedInMultiActions": false,
+			"States": [
+				{
+					"Image": "imgs/actions/chatgpt-usage/key",
+					"ShowTitle": false
+				}
+			]
 		}
 	],
 	"Category": "Agent Deck",
 	"CategoryIcon": "imgs/plugin/category-icon",
 	"CodePath": "bin/plugin.js",
-	"Description": "Shows how many Claude Code and OpenCode sessions are running and how many are waiting on you.",
+	"Description": "Shows how many Claude Code and OpenCode sessions are running and how many are waiting on you, and how much of your Claude and ChatGPT usage limits is spent.",
 	"Icon": "imgs/plugin/marketplace",
 	"SDKVersion": 3,
 	"Software": {

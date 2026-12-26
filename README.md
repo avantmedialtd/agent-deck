@@ -1,7 +1,12 @@
 # Agent Deck
 
-A Stream Deck plugin with one key, **Agents**, that shows live how many Claude Code and OpenCode sessions on this
-Mac are running and how many are waiting on you.
+A Stream Deck plugin with three keys:
+
+- **Agents** shows live how many Claude Code and OpenCode sessions on this Mac are running and how many are
+  waiting on you.
+- **Claude Usage** and **ChatGPT Usage** show how much of your 5-hour and weekly usage limits is spent.
+
+## The Agents key
 
 - **RUN** (green): sessions with a turn in progress.
 - **WAIT** (amber): sessions blocked on you: a permission prompt, a question, a plan to approve, or an MCP
@@ -11,6 +16,22 @@ Mac are running and how many are waiting on you.
 
 Interactive sessions, headless runs (`claude -p`, `opencode run`) and background sessions (`claude --bg`) are all
 counted the same way.
+
+## The usage keys
+
+Each key has a row per limit: **5h** and **wk**, and on the Claude key one more for every weekly limit that
+applies to a single model, named after the model.
+
+- The bar fills up as the limit is spent: green below 70%, amber from 70%, red from 90%.
+- Over the bar lies the window's time: a tick per hour or per day, and a white marker at the present moment. A
+  fill that reaches past the marker means you are spending the limit faster than the window runs out.
+- A limit that is used up shows the time until it starts over (`1:23`, or `3d`) instead of a percentage.
+- A dimmed key shows the last reading: the latest attempt to refresh it failed.
+- **SIGN IN** means there are no usable credentials; **NO DATA** that the usage could not be read.
+- **Press** the key to read the usage again. A tick confirms a fresh reading, a warning sign that there is none.
+
+The Claude key is for the account Claude Code is signed in with, and the ChatGPT key for the one the Codex CLI is
+signed in with. See [Usage](#usage) for where the numbers come from.
 
 ## How it works
 
@@ -87,6 +108,32 @@ session shows as running while a subagent works, and as waiting while a subagent
 An OpenCode session is only listed while it is running or waiting. OpenCode keeps every session forever and does
 not say whether one is open in a terminal, so an idle one cannot be told from one that was finished weeks ago.
 
+### Usage
+
+```
+credentials on this Mac ──▶ plugin ──GET, once a minute──▶ the provider's usage endpoint ──▶ key image
+```
+
+The usage keys ask the same endpoints the two command-line tools ask for their own `/usage` and `/status` screens,
+with the credentials those tools keep on this Mac:
+
+| Key | Credentials | Asked |
+| --- | --- | --- |
+| Claude Usage | Claude Code's access token: `.credentials.json` in `~/.claude` (or `CLAUDE_CONFIG_DIR`), else the *Claude Code-credentials* item of the macOS Keychain, read with `security` | `https://api.anthropic.com/api/oauth/usage` |
+| ChatGPT Usage | The Codex CLI's access token and account id: `auth.json` in `~/.codex` (or `CODEX_HOME`) | `https://chatgpt.com/backend-api/wham/usage` |
+
+- **Only while a key is on the deck.** Putting a usage key on a visible page is what turns the reading on: without
+  one, no credentials are read and nothing is sent. Each provider is read on its own, once a minute, one request at
+  a time.
+- **The credentials are only read.** A token is never refreshed, written back or logged, so the plugin cannot sign
+  you out of either tool. An expired token is not sent; the key says **SIGN IN** until the tool has renewed it.
+- **A token goes to its provider's endpoint and nowhere else.** The addresses are fixed in the code, redirects are
+  not followed, proxy settings are not looked at, and the server's certificate is checked whatever the environment
+  says about that.
+- **A provider that limits the rate is left alone** for as long as its `Retry-After` header asks, five minutes
+  when it does not say, and an hour at most. Meanwhile the key shows the last reading, dimmed. Pressing the key
+  reads no more often than every half minute.
+
 ## Requirements
 
 - macOS, Stream Deck 7.1 or later
@@ -94,6 +141,8 @@ not say whether one is open in a terminal, so an idle one cannot be told from on
 - Claude Code 2.1.335 or later; older versions do not know the `Interrupt` hook event and warn about it
 - OpenCode 2 with its background service, which is how it runs unless started with `--standalone` or `--server`;
   tested with 2.6.6. OpenCode 1 is not supported
+- For the usage keys: Claude Code signed in with a Claude subscription, and the Codex CLI signed in with ChatGPT.
+  Neither key works with an API key
 
 ## Build and link
 
@@ -104,14 +153,15 @@ npm run validate     # streamdeck validate
 npm run link         # streamdeck link: installs the plugin into Stream Deck as a symlink to this folder
 ```
 
-Then drag **Agents** from the *Agent Deck* category onto a key.
+Then drag **Agents**, **Claude Usage** or **ChatGPT Usage** from the *Agent Deck* category onto a key.
 
 `npm run watch` rebuilds on change and restarts the plugin, without type-checking and with source maps;
 `npm run restart` restarts it; `npm run unlink` removes it from Stream Deck.
 
 ## Install the hooks
 
-OpenCode needs no setup. For Claude Code, the key stays at zero until it is told to report its events.
+OpenCode and the usage keys need no setup. For Claude Code, the Agents key stays at zero until it is told to
+report its events.
 
 ```sh
 npm run hooks:diff       # shows the change hooks:install would make, and changes nothing
@@ -184,6 +234,14 @@ directory, which matches a terminal tab that sits in the directory the session w
 - **OpenCode sessions are missing**: the log says `Watching OpenCode's service at ...` once connected, and
   otherwise why not, once per reason. `opencode service status` prints the address when the service is running.
 
+- **A usage key says SIGN IN**: the tool is not signed in, or its token has expired. The plugin never renews a
+  token; the tools renew their own when they are used, so run `claude` or `codex`. The log says
+  `Claude's usage: no usable credentials` when no token was found, and `unauthenticated` when the provider refused
+  it.
+- **A usage key says NO DATA or is dimmed**: the log has one line per change of outcome: `rateLimited`,
+  `transient` (no answer, an answer that was not about usage, or a Keychain that did not answer within half a
+  minute), or `unavailable` (an answer without the windows the key looks for).
+
 ## Known limitations
 
 - Claude Code has no event for "permission granted". After you approve a prompt, the session shows as waiting
@@ -200,10 +258,18 @@ directory, which matches a terminal tab that sits in the directory the session w
   After connecting again, a session counts as waiting from that moment, so the key's press may pick another
   session than the one that has really waited the longest.
 
+- The usage endpoints are not documented and may change. An answer the plugin cannot read shows as **NO DATA**.
+- The usage keys do not use a proxy, and trust the certificate authorities that come with Node.js, not those added
+  to the Mac's keychain: on a network that inspects TLS they stay at **NO DATA**.
+- Stream Deck does not start the plugin from a shell, so `CLAUDE_CONFIG_DIR` and `CODEX_HOME` only count when they
+  are set for apps as well. With a `CLAUDE_CONFIG_DIR` other than `~/.claude`, the Keychain is not consulted:
+  Claude Code names the item after the path.
+- A key has room for four rows; further model limits are left out.
+
 ## Development
 
 ```sh
-npm test             # unit tests: session state machines, reaper, process lookup, settings merge, key image
+npm test             # unit tests: session state machines, reaper, process lookup, settings merge, usage, key images
 npm run typecheck
 npm run images       # regenerates the static images; needs rsvg-convert (brew install librsvg)
 npm run pack         # packages the built plugin as dist/uk.avantmedia.agent-deck.streamDeckPlugin
@@ -219,7 +285,11 @@ Every pull request and every push to `main` is tested, built, validated and pack
 | `src/opencode/opencode-monitor.ts`, `service.ts`, `sse.ts` | Listening to OpenCode's service and keeping the store in line with it |
 | `src/opencode/tracker.ts` | What OpenCode's events mean for its sessions; no I/O |
 | `src/server/hook-server.ts` | The HTTP server hooks post to |
-| `src/actions/agents.ts`, `src/render/key-image.ts` | The key action and its image |
+| `src/actions/agents.ts`, `src/render/key-image.ts` | The Agents key action and its image |
+| `src/usage/claude.ts`, `chatgpt.ts`, `http.ts` | Finding each provider's credentials, asking its usage endpoint, and reading the answer |
+| `src/usage/usage-monitor.ts` | Reading a provider's usage at intervals while a key is visible; knows nothing about Stream Deck |
+| `src/actions/usage.ts`, `src/render/usage-image.ts` | The usage key actions and their image |
+| `src/actions/key-painter.ts` | Sending an image to the keys that do not show it yet |
 | `src/focus/focus.ts` | Bringing a session's terminal to the front |
 | `src/hooks/settings.ts`, `scripts/hooks.ts` | Merging the hooks into settings.json, and the script around it |
 | `vite.config.ts` | The build: one bundle for Node.js with every dependency in it; the tests share it |

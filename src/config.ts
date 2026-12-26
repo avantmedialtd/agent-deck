@@ -11,6 +11,18 @@ export const PLUGIN_UUID = "uk.avantmedia.agent-deck";
 /** Unique identifier of the "Agents" key action; must match the action `UUID` in the manifest. */
 export const AGENTS_ACTION_UUID = `${PLUGIN_UUID}.agents`;
 
+/** Unique identifier of the "Claude Usage" key action; must match the action `UUID` in the manifest. */
+export const CLAUDE_USAGE_ACTION_UUID = `${PLUGIN_UUID}.claude-usage`;
+
+/** Unique identifier of the "ChatGPT Usage" key action; must match the action `UUID` in the manifest. */
+export const CHATGPT_USAGE_ACTION_UUID = `${PLUGIN_UUID}.chatgpt-usage`;
+
+/** How each usage key names its provider: its heading, and the program to sign in with. */
+export const USAGE_PROVIDERS = {
+	claude: { title: "CLAUDE", signInWith: "Claude Code" },
+	chatGpt: { title: "CHATGPT", signInWith: "Codex CLI" },
+};
+
 /**
  * Where the hook server's Unix domain socket lives, relative to the user's home directory.
  *
@@ -55,3 +67,26 @@ export const OPENCODE_SILENCE_TIMEOUT_MS = 45_000;
 
 /** Time limit of each question the plugin asks OpenCode's service, in milliseconds. */
 export const OPENCODE_REQUEST_TIMEOUT_MS = 5_000;
+
+/** How often a provider's usage is read while one of its keys is visible, in milliseconds. */
+export const USAGE_REFRESH_MS = 60_000;
+
+/** The least time between two readings of a provider's usage, in milliseconds, however often a key is pressed. */
+export const USAGE_MIN_REFRESH_MS = 30_000;
+
+/**
+ * How long a provider is left alone after answering `429` without a `Retry-After` header, in milliseconds.
+ */
+export const USAGE_BACKOFF_MS = 5 * 60_000;
+
+/** The longest a provider is left alone, in milliseconds, whatever its `Retry-After` header asks for. */
+export const USAGE_MAX_BACKOFF_MS = 60 * 60_000;
+
+/** Time limit of a usage request, in milliseconds. */
+export const USAGE_REQUEST_TIMEOUT_MS = 15_000;
+
+/**
+ * How often a usage key is redrawn between readings, in milliseconds: the marker of the present moment and the
+ * countdown of a used-up window move with the clock.
+ */
+export const USAGE_REDRAW_MS = 30_000;

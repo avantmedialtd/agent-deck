@@ -126,6 +126,64 @@ running service were raised through its API (`POST /api/session/{id}/permission`
 during a turn that was kept busy by a local model failing and retrying. That a session waiting on its own tool
 call stays in `GET /api/session/active` is assumed, not observed.
 
+## Usage keys
+
+The brief was to show Claude and ChatGPT usage "like we do in SpecForge". SpecForge's two pollers were ported:
+the same credentials, endpoints, headers, parsing and outcomes. Observed on 26 December 2026; neither endpoint is
+documented. These are the points where the port differs, and what the endpoints were seen to do.
+
+**The key is the switch.** SpecForge has a setting per provider, off by default, and polls only while it is on.
+A key that is not on the deck shows nothing, so here the usage is read while a usage key is visible and not
+otherwise: no setting, and still no request nobody asked for. Stream Deck reports a key as gone when its page is
+left, so paging back and forth starts and stops the reading; a reading less than a minute old is not repeated.
+
+**One shape for both providers.** SpecForge keeps a state type per provider, since Claude's windows have fixed
+lengths and ChatGPT's state their own. Here a window always carries its label and its length, set when the answer
+is parsed, and one renderer and one monitor serve both keys.
+
+**Redirects are not followed.** SpecForge's client follows them without passing the `Authorization` header on.
+Node's `https.request` does not follow them at all, which is kept: a redirect counts as a failure that will pass,
+and the token only ever goes to the address in the code.
+
+**`Retry-After` is capped at an hour.** A timer in Node.js cannot wait longer than about 24 days, and fires at
+once when asked to; an absurd header would turn into a request loop. An hour is also the longest a key should go
+without trying again.
+
+**A body that is cut off keeps the last reading.** SpecForge takes a body it could not read for an answer without
+usage, which wipes the gauge. Here it counts as no answer.
+
+**A Keychain that does not answer is not a missing sign-in.** SpecForge waits for `security` without a limit, and
+takes any failure for "no token". Here it gets half a minute, long enough to answer a prompt from macOS should one
+appear, and running out of it counts as a failure that will pass: the key keeps its last reading instead of asking
+to sign in. The item is looked up for `~/.claude` only, compared as a path; SpecForge accepts any directory of that
+name, which would show the default account's usage for another one.
+
+**The account id sits one level down.** SpecForge falls back from `tokens.account_id` to a `chatgpt_account_id`
+claim at the top of the identity token. In a token of the Codex CLI's making, that claim is inside the
+`https://api.openai.com/auth` claim; both places are read. The sign-in that was tried had `tokens.account_id`, so
+the fallback itself was not needed.
+
+**What the provider sends is not trusted to be drawable.** A model's name is cut between characters, and loses
+control characters and unpaired surrogates: either makes the key's image impossible to encode, and an error there
+would end the plugin, the Agents key with it. A window whose stated length would call for more than 31 ticks gets
+none. A reset time is only taken in RFC 3339's form, since `Date.parse` accepts a good deal more.
+
+**`five_hour` can be `null`.** The account the key was tried with has no 5-hour window at all: the answer held
+`"five_hour": null`, a `seven_day` window, and `limits` with a `weekly_all` and a `weekly_scoped` entry. The key
+then shows the weekly row and the model's row, which is why rows are laid out by their number rather than fixed
+at two.
+
+**The answer holds far more than is read.** About forty top-level fields, most of them with code names. Only
+`five_hour`, `seven_day` and `limits` are looked at; `seven_day_opus` and `seven_day_sonnet` are not, as in
+SpecForge, since `limits` names the models that have a limit of their own.
+
+**ChatGPT's endpoint answered a client that names itself.** The request carries `User-Agent: agent-deck/<version>`
+and was not challenged. SpecForge sends a `Content-Type` header with these GET requests; `Accept` is sent instead.
+
+**Not exercised: the keys inside Stream Deck.** The readers were run against both endpoints from a terminal, and
+the images were rendered and looked at. That `security` reads the Keychain item without a prompt when the plugin
+runs under Stream Deck is assumed from SpecForge doing the same, not observed.
+
 ## Stream Deck
 
 **Node.js 24.** The docs require Node.js 24 or later for development, and the manifest's `Nodejs.Version`

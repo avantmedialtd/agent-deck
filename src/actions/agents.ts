@@ -5,6 +5,7 @@ import { focusSession } from "../focus/focus";
 import { renderKeyImage, toDataUrl } from "../render/key-image";
 import type { Log } from "../server/hook-server";
 import type { SessionStore } from "../sessions/session-store";
+import { KeyPainter } from "./key-painter";
 
 /**
  * Key that shows how many agent sessions are running and how many are waiting on the user. Pressing it
@@ -14,27 +15,25 @@ import type { SessionStore } from "../sessions/session-store";
 export class AgentsAction extends SingletonAction {
 	readonly #store: SessionStore;
 	readonly #log: Log;
-
-	/** Image last sent to each visible key, by action id, so that unchanged keys are left alone. */
-	readonly #shown = new Map<string, string>();
+	readonly #painter: KeyPainter;
 
 	constructor(store: SessionStore, log: Log) {
 		super();
 		this.#store = store;
 		this.#log = log;
+		this.#painter = new KeyPainter(log);
 		store.subscribe(() => void this.#refresh());
 	}
 
 	/** @inheritdoc */
 	override async onWillAppear(ev: WillAppearEvent): Promise<void> {
-		// Stream Deck shows the manifest image until told otherwise, so always send the image to a key that appears.
-		this.#shown.delete(ev.action.id);
+		this.#painter.forget(ev.action.id);
 		await this.#refresh();
 	}
 
 	/** @inheritdoc */
 	override onWillDisappear(ev: WillDisappearEvent): void {
-		this.#shown.delete(ev.action.id);
+		this.#painter.forget(ev.action.id);
 	}
 
 	/** @inheritdoc */
@@ -53,20 +52,6 @@ export class AgentsAction extends SingletonAction {
 	/** Sends the current image to every visible key whose image is out of date. */
 	async #refresh(): Promise<void> {
 		const { counts } = this.#store.snapshot();
-		const image = toDataUrl(renderKeyImage(counts));
-
-		for (const visible of this.actions) {
-			if (!visible.isKey() || this.#shown.get(visible.id) === image) {
-				continue;
-			}
-
-			this.#shown.set(visible.id, image);
-			try {
-				await visible.setImage(image);
-			} catch (error) {
-				this.#shown.delete(visible.id);
-				this.#log.error("Failed to update the key image", error);
-			}
-		}
+		await this.#painter.paint(this.actions, toDataUrl(renderKeyImage(counts)));
 	}
 }
