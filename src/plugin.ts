@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { AgentsAction } from "./actions/agents";
+import { ChatGptUsageAction, ClaudeUsageAction } from "./actions/usage";
 import {
 	HOOK_PATH,
 	OPENCODE_REQUEST_TIMEOUT_MS,
@@ -13,12 +14,22 @@ import {
 	SOCKET_HOME_PATH,
 	STATE_PATH,
 	UNTRACKED_SESSION_TTL_MS,
+	USAGE_BACKOFF_MS,
+	USAGE_MAX_BACKOFF_MS,
+	USAGE_MIN_REFRESH_MS,
+	USAGE_PROVIDERS,
+	USAGE_REFRESH_MS,
+	USAGE_REQUEST_TIMEOUT_MS,
 } from "./config";
 import { OpenCodeMonitor } from "./opencode/opencode-monitor";
 import { registrationPath } from "./opencode/service";
 import { HookServer } from "./server/hook-server";
 import { SessionMonitor } from "./sessions/session-monitor";
 import { SessionStore } from "./sessions/session-store";
+import { chatGptUsage } from "./usage/chatgpt";
+import { claudeUsage } from "./usage/claude";
+import type { UsageSource } from "./usage/types";
+import { UsageMonitor } from "./usage/usage-monitor";
 
 // Everything is logged to the plugin's own log folder (<plugin>.sdPlugin/logs); nothing is written to stdout.
 streamDeck.logger.setLevel("info");
@@ -55,6 +66,31 @@ const openCode = new OpenCodeMonitor(store, {
 });
 
 streamDeck.actions.registerAction(new AgentsAction(store, log.createScope("Agents")));
+
+// The usage keys each read their provider's usage on their own, and only while one of them is on the deck: the
+// monitors are started and stopped by the actions, not here.
+const usage = {
+	home: homedir(),
+	userAgent: `agent-deck/${streamDeck.info.plugin.version}`,
+	timeoutMs: USAGE_REQUEST_TIMEOUT_MS,
+};
+const usageMonitor = (name: string, fetch: UsageSource): UsageMonitor =>
+	new UsageMonitor({
+		name,
+		fetch,
+		refreshMs: USAGE_REFRESH_MS,
+		minRefreshMs: USAGE_MIN_REFRESH_MS,
+		backoffMs: USAGE_BACKOFF_MS,
+		maxBackoffMs: USAGE_MAX_BACKOFF_MS,
+		log: log.createScope("Usage"),
+	});
+
+streamDeck.actions.registerAction(
+	new ClaudeUsageAction(USAGE_PROVIDERS.claude, usageMonitor("Claude", claudeUsage(usage)), log.createScope("Usage")),
+);
+streamDeck.actions.registerAction(
+	new ChatGptUsageAction(USAGE_PROVIDERS.chatGpt, usageMonitor("ChatGPT", chatGptUsage(usage)), log.createScope("Usage")),
+);
 
 server.start();
 monitor.start();
