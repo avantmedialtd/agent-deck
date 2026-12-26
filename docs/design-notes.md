@@ -30,6 +30,17 @@ Code process before trusting it, and compares its start time later to detect pid
 **`Stop` does not fire when the user interrupts a turn.** Idle is also set on `Interrupt` (Claude Code 2.1.335
 and later) and on `StopFailure` (the turn ended on an API error).
 
+**`Stop` does not mean the session is done.** The brief set idle on `Stop`. A turn also ends when Claude starts
+a command, a subagent or a monitor in the background and has nothing more to do until it finishes; Claude Code
+then starts the next turn by itself, and its own agent view keeps calling the session working. `Stop` and
+`SubagentStop` list those tasks in `background_tasks`, one entry per task in flight, so that a hook can tell
+"done" from "paused"; a session with a non-empty list stays running. Observed with a background shell command:
+`Stop` listed it with `"status": "running"`, its completion fired `UserPromptSubmit` with a
+`<task-notification>` prompt, and the `Stop` of that turn carried an empty list. `StopFailure` and `Interrupt`
+carry no list, so what was known is dropped there rather than kept past the turn that may have changed it: a
+task still in flight brings the session back to running when it finishes, whereas a stale count would never
+clear. `session_crons` (scheduled wakeups, `/loop`) is not counted: nothing is at work until the wakeup fires.
+
 **Waiting is set on `PermissionRequest`, not on `Notification`.** The `permission_prompt` notification fires
 only once a prompt has waited about six seconds; `PermissionRequest` fires when the prompt appears. The
 notification is kept as a fallback. The notification types that count as waiting are `permission_prompt`,

@@ -57,8 +57,8 @@ Nothing is stored on disk: after a plugin restart the store starts empty and fil
 
 | State | Set by |
 | --- | --- |
-| idle | `SessionStart`, `Stop`, `StopFailure`, `Interrupt`, and the `idle_prompt` notification |
-| running | `UserPromptSubmit`, or a tool call of the main conversation |
+| idle | `SessionStart`, `Stop` with nothing left in the background, `StopFailure`, `Interrupt`, and the `idle_prompt` notification |
+| running | `UserPromptSubmit`, or a tool call of the main conversation; and `Stop` while a background task is in flight |
 | waiting | `PermissionRequest`; `PreToolUse` of `AskUserQuestion` or `ExitPlanMode`; `Elicitation`; and the `permission_prompt`, `elicitation_dialog` and `elicitation_url_dialog` notifications |
 | removed | `SessionEnd`, or the session's process is gone |
 
@@ -66,6 +66,10 @@ A session stops waiting when the tool call it was prompted for completes (`PostT
 when the batch of tool calls it belongs to resolves (`PostToolBatch`), when the elicitation is answered, when
 you interrupt, or when the turn ends. Prompts are tracked per tool call and per subagent, so a subagent finishing some other tool call
 does not clear a prompt that is still open.
+
+A session keeps counting as running after its turn ends for as long as a task it started in the background is in
+flight: a command, a subagent, a monitor or a workflow that brings it back to work when it finishes, without
+anyone typing. `Stop` lists those tasks (`background_tasks`); the session is idle once a turn ends with none.
 
 #### Sessions that end without saying so
 
@@ -249,6 +253,11 @@ directory, which matches a terminal tab that sits in the directory the session w
 - The `permission_prompt` notification only fires after a prompt has waited about six seconds, so the plugin
   relies on `PermissionRequest` instead and uses the notification as a fallback. A prompt known from the
   notification alone is cleared by the next tool call that completes anywhere in the session.
+- A background task counts as work whatever it is. A session that left a development server or a `tail -f`
+  running in the background shows as running until that command ends or the session does, since nothing in the
+  payload tells it from a test run that will finish.
+- What is in flight is only known as a turn ends. After an interrupt or an API error the session shows as idle
+  even if a background task is still going; it shows as running again when that task finishes and wakes it.
 - WezTerm focusing is implemented but has not been exercised against a running WezTerm.
 - OpenCode sessions started with `--standalone` or `--server` are not seen: they do not run in the background
   service. Idle OpenCode sessions are not listed, so the key is dim when nothing but idle OpenCode sessions exist.
