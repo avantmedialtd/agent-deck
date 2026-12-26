@@ -65,6 +65,11 @@ template uses 3, and so does this plugin.
 **`streamdeck create` is an interactive wizard only**, and it also enables developer mode and links the new
 plugin. The project was scaffolded with it and then moved to the repository root.
 
+**Vite, not Rollup.** The template builds with Rollup and four of its plugins. Vitest already brings Vite in,
+so the build uses Vite too (`vite.config.ts`): one bundler and one configuration instead of two. Vite compiles
+TypeScript without checking it, so `npm run build` runs the type check first; `npm run watch` skips it. Elgato's
+documentation and later versions of the template describe the Rollup build, not this one.
+
 **No debugger by default.** The template sets `Nodejs.Debug` to `"enabled"`, which opens a Node.js inspector
 port for the plugin. It was removed from the manifest; add it back while debugging.
 

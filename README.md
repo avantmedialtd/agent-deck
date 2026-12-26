@@ -59,15 +59,15 @@ without events instead.
 
 ```sh
 npm install
-npm run build        # bundles src/ into uk.avantmedia.claude-agents.sdPlugin/bin/plugin.js
+npm run build        # type-checks, then bundles src/ into uk.avantmedia.claude-agents.sdPlugin/bin/plugin.js
 npm run validate     # streamdeck validate
 npm run link         # streamdeck link: installs the plugin into Stream Deck as a symlink to this folder
 ```
 
 Then drag **Agents** from the *Claude Agents* category onto a key.
 
-`npm run watch` rebuilds on change and restarts the plugin; `npm run restart` restarts it; `npm run unlink`
-removes it from Stream Deck.
+`npm run watch` rebuilds on change and restarts the plugin, without type-checking and with source maps;
+`npm run restart` restarts it; `npm run unlink` removes it from Stream Deck.
 
 ## Install the hooks
 
@@ -164,6 +164,7 @@ npm run images       # regenerates the static images; needs rsvg-convert (brew i
 | `src/actions/agents.ts`, `src/render/key-image.ts` | The key action and its image |
 | `src/focus/focus.ts` | Bringing a session's terminal to the front |
 | `src/hooks/settings.ts`, `scripts/hooks.ts` | Merging the hooks into settings.json, and the script around it |
+| `vite.config.ts` | The build: one bundle for Node.js with every dependency in it; the tests share it |
 
 Another action (a dial that lists sessions by project, for example) can share the store: construct it with the
 same `SessionStore` instance and call `store.subscribe(listener)`, as `AgentsAction` does.
