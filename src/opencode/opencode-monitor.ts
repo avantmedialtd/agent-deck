@@ -35,10 +35,11 @@ export type OpenCodeMonitorOptions = {
 	requestTimeoutMs: number;
 
 	/**
-	 * Makes sure a registration still belongs to a running service before the password is sent to its address;
-	 * rejects with a {@link ServiceError} when it does not. Replaceable for tests.
+	 * Makes sure a registration still belongs to a running service before the password is sent to its address,
+	 * and returns it with the address to use; rejects with a {@link ServiceError} when it does not, or when that
+	 * cannot be told. Replaceable for tests.
 	 */
-	verify?: (registration: ServiceRegistration) => Promise<void>;
+	verify?: (registration: ServiceRegistration) => Promise<ServiceRegistration>;
 
 	log: Log;
 };
@@ -151,8 +152,7 @@ export class OpenCodeMonitor {
 			throw new ServiceError(missing ? "it has not registered a service" : "its registration file cannot be read");
 		}
 
-		const registration = parseRegistration(content);
-		await (this.#options.verify ?? verifyRegistration)(registration);
+		const registration = await (this.#options.verify ?? verifyRegistration)(parseRegistration(content));
 		if (stopping.aborted) {
 			// Stopped while the file was being read or checked; a signal that has fired already would not fire below.
 			return;

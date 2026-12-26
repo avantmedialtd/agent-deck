@@ -1,11 +1,13 @@
 import { spawnSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
-import { type AddressInfo, createServer as createTcpServer } from "node:net";
+import { type AddressInfo, createServer as createTcpServer, type Server as TcpServer } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
 	get,
 	getJson,
+	type Listener,
+	parseListeners,
 	parseRegistration,
 	registrationPath,
 	ServiceError,
@@ -85,6 +87,23 @@ describe("parseRegistration", () => {
 	});
 });
 
+describe("parseListeners", () => {
+	it("reads the family and the address of each socket", () => {
+		const output = "p967\nf7\ntIPv4\nn127.0.0.1:49374\nf8\ntIPv6\nn[::1]:49374\nf9\ntIPv4\nn*:49374\nf10\ntIPv6\nn*:49374\n";
+		expect(parseListeners(output, 49374)).toEqual([
+			{ family: 4, address: "127.0.0.1" },
+			{ family: 6, address: "::1" },
+			{ family: 4, address: "*" },
+			{ family: 6, address: "*" },
+		]);
+	});
+
+	it("leaves out what is not a socket on the port", () => {
+		expect(parseListeners("p967\nf7\ntIPv4\nn127.0.0.1:4937\nf8\ntREG\nn/tmp/x:49374\n", 49374)).toEqual([]);
+		expect(parseListeners("", 49374)).toEqual([]);
+	});
+});
+
 describe("verifyRegistration", () => {
 	const here = (fields: Partial<ServiceRegistration> = {}): ServiceRegistration => ({
 		url: new URL("http://127.0.0.1:49374"),
@@ -93,13 +112,17 @@ describe("verifyRegistration", () => {
 		...fields,
 	});
 
-	it("accepts a process that listens on the registered port", async () => {
+	const v4: Listener = { family: 4, address: "127.0.0.1" };
+	const v6: Listener = { family: 6, address: "::1" };
+
+	it("accepts a process that listens at the registered address, and records that address", async () => {
 		const asked: [number, number][] = [];
-		await verifyRegistration(here(), async (pid, port) => {
+		const verified = await verifyRegistration(here(), async (pid, port) => {
 			asked.push([pid, port]);
-			return true;
+			return [v4];
 		});
 		expect(asked).toEqual([[process.pid, 49374]]);
+		expect(verified).toEqual({ ...here(), address: v4 });
 	});
 
 	it.each([
@@ -110,26 +133,89 @@ describe("verifyRegistration", () => {
 		let asked = 0;
 		await verifyRegistration(here({ url: new URL(url) }), async (_pid, port) => {
 			asked = port;
-			return true;
+			return [v4];
 		});
 		expect(asked).toBe(expected);
 	});
 
+	it.each<[string, Listener[], Listener]>([
+		["http://127.0.0.1:49374", [v4], v4],
+		["http://127.0.0.1:49374", [{ family: 4, address: "*" }], v4],
+		["http://[::1]:49374", [v6], v6],
+		["http://[::1]:49374", [{ family: 6, address: "*" }], v6],
+		["http://localhost:49374", [v4, v6], v4],
+		// The name stands for two addresses; the one the service holds is the one to use.
+		["http://localhost:49374", [v6], v6],
+		["http://localhost:49374", [{ family: 6, address: "*" }], v6],
+	])("sends requests for %s, with the service on %j, to %j", async (url, found, expected) => {
+		const verified = await verifyRegistration(here({ url: new URL(url) }), async () => found);
+		expect(verified.address).toEqual(expected);
+	});
+
+	it.each<[string, Listener[]]>([
+		["http://127.0.0.1:49374", []],
+		// The service holds another address than the one a request would go to, which is anyone's to take.
+		["http://127.0.0.1:49374", [v6]],
+		["http://127.0.0.1:49374", [{ family: 6, address: "*" }]],
+		["http://[::1]:49374", [v4]],
+		["http://127.0.0.1:49374", [{ family: 4, address: "192.168.1.20" }]],
+		["http://localhost:49374", [{ family: 4, address: "192.168.1.20" }]],
+	])("refuses %s when the process listens on %j", async (url, found) => {
+		const check = verifyRegistration(here({ url: new URL(url) }), async () => found);
+		await expect(check).rejects.toThrow("it is not the program listening at the address it registered");
+	});
+
 	it("refuses a process that has exited, without asking further", async () => {
-		const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+		const gone = spawnSync("true").pid;
 		const check = verifyRegistration(here({ pid: gone }), async () => {
 			throw new Error("must not be asked");
 		});
 		await expect(check).rejects.toThrow("it is not running");
 	});
 
-	it("refuses a process that does not listen on the registered port", async () => {
-		await expect(verifyRegistration(here(), async () => false)).rejects.toThrow(/another program listens/);
+	it("refuses what it cannot check", async () => {
+		await expect(verifyRegistration(here(), async () => undefined)).rejects.toThrow(/could not be checked/);
+		await expect(verifyRegistration(here({ pid: undefined }), async () => [v4])).rejects.toThrow(/names no process/);
 	});
 
-	it("lets through what it cannot check", async () => {
-		await expect(verifyRegistration(here(), async () => undefined)).resolves.toBeUndefined();
-		await expect(verifyRegistration(here({ pid: undefined }), async () => false)).resolves.toBeUndefined();
+	// lsof as macOS ships it; the plugin runs nowhere else.
+	describe.runIf(process.platform === "darwin")("with lsof", () => {
+		let listening: TcpServer | undefined;
+
+		afterEach(async () => {
+			await new Promise((resolve) => (listening ? listening.close(resolve) : resolve(undefined)));
+			listening = undefined;
+		});
+
+		/** Listens on an address with this process, and returns the port. */
+		async function listen(host: string): Promise<number> {
+			const server = createTcpServer();
+			listening = server;
+			await new Promise<void>((resolve) => server.listen(0, host, resolve));
+			return (server.address() as AddressInfo).port;
+		}
+
+		it.each<[string, string, Listener]>([
+			["127.0.0.1", "127.0.0.1", v4],
+			["0.0.0.0", "127.0.0.1", v4],
+			["::1", "[::1]", v6],
+			["127.0.0.1", "localhost", v4],
+			["::1", "localhost", v6],
+		])("finds this process listening on %s for a service registered at %s", async (host, name, expected) => {
+			const port = await listen(host);
+			const verified = await verifyRegistration(here({ url: new URL(`http://${name}:${port}`) }));
+			expect(verified.address).toEqual(expected);
+		});
+
+		it("refuses an address this process does not listen on", async () => {
+			const port = await listen("::1");
+			const elsewhere = verifyRegistration(here({ url: new URL(`http://127.0.0.1:${port}`) }));
+			await expect(elsewhere).rejects.toThrow("it is not the program listening");
+
+			// A process that is alive and the user's own, but not the one that listens.
+			const other = verifyRegistration(here({ url: new URL(`http://[::1]:${port}`), pid: process.ppid }));
+			await expect(other).rejects.toThrow("it is not the program listening");
+		});
 	});
 });
 
@@ -182,6 +268,18 @@ describe("requests", () => {
 		expect(requests).toBe(1);
 	});
 
+	it("connects to the address that was checked, whatever the name in the URL resolves to", async () => {
+		const service = await serve((_req, res) => res.end('{"data":{}}'));
+		const byName = { ...service, url: new URL(`http://localhost:${service.url.port}`) };
+
+		// Nothing listens on the IPv6 address: a request that fell back on the name's other address would succeed.
+		const pinned = { ...byName, address: { family: 6 as const, address: "::1" } };
+		await expect(getJson(pinned, "/", never)).rejects.toThrow("it is not running");
+
+		const right = { ...byName, address: { family: 4 as const, address: "127.0.0.1" } };
+		expect(await getJson(right, "/", never)).toEqual({ data: {} });
+	});
+
 	it("reports an answer that is not JSON", async () => {
 		const service = await serve((_req, res) => res.end("<!doctype html>"));
 		await expect(getJson(service, "/", never)).rejects.toThrow("it sent an answer that could not be read");
@@ -200,7 +298,9 @@ describe("requests", () => {
 
 	it("gives up on an answer that stops halfway", async () => {
 		const service = await serve((_req, res) => void res.write('{"data":'));
-		await expect(getJson(service, "/", AbortSignal.timeout(50))).rejects.toThrow("it did not finish its answer in time");
+		// Long enough for the start of the answer to arrive first, even on a busy machine.
+		const waiting = getJson(service, "/", AbortSignal.timeout(750));
+		await expect(waiting).rejects.toThrow("it did not finish its answer in time");
 	});
 
 	it("reports a service that is not there", async () => {

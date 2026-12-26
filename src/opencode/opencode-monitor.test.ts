@@ -171,7 +171,7 @@ function createMonitor(options: Partial<OpenCodeMonitorOptions> = {}): OpenCodeM
 		silenceTimeoutMs: 2_000,
 		requestTimeoutMs: 1_000,
 		// Whether the registered process owns its port is a matter for `lsof`; see the tests of the check itself.
-		verify: async () => {},
+		verify: async (registration) => registration,
 		log: { debug() {}, info: record, warn: record, error: record },
 		...options,
 	});
@@ -323,7 +323,7 @@ describe("connecting", () => {
 
 	it("does not connect when the process that registered is gone", async () => {
 		// The real check: the registration names a process that has just exited.
-		const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+		const gone = spawnSync("true").pid;
 		register(serviceUrl, PASSWORD, gone);
 		monitor = createMonitor({ verify: undefined });
 		monitor.start();
@@ -337,15 +337,30 @@ describe("connecting", () => {
 	it("does not send the password when another program holds the registered port", async () => {
 		monitor = createMonitor({
 			verify: async () => {
-				throw new ServiceError("another program listens at the address it registered");
+				throw new ServiceError("it is not the program listening at the address it registered");
 			},
 		});
 		monitor.start();
 
-		await until(() => logged.some((line) => line.includes("another program listens")), "the refusal is logged");
+		await until(() => logged.some((line) => line.includes("it is not the program listening")), "the refusal is logged");
 		await pause(60);
 		expect(service.requests).toEqual([]);
 		expect(service.rejected).toBe(0);
+	});
+
+	it("sends its requests to the address that was checked, whatever the name resolves to", async () => {
+		// The service is registered by name; the check found it on an address where nothing listens.
+		register(serviceUrl.replace("127.0.0.1", "localhost"));
+		let address = { family: 6 as 4 | 6, address: "::1" };
+		monitor = createMonitor({ verify: async (registration) => ({ ...registration, address }) });
+		monitor.start();
+
+		await until(() => logged.some((line) => line.includes("it is not running")), "the connection is refused");
+		expect(service.requests).toEqual([]);
+
+		address = { family: 4, address: "127.0.0.1" };
+		service.active.add("ses_root");
+		await shows("ses_root:running");
 	});
 
 	it("finds the service again when it comes back at another address with another password", async () => {

@@ -73,9 +73,17 @@ with `WWW-Authenticate: Basic`; the user name is `opencode`. The plugin sends th
 **The registration outlives the service.** A service that is killed leaves the file behind, naming a port that
 any program of any user can then listen on, to be handed a password that stays valid for the service's next run.
 This is the risk the hook server avoids by not using a port at all. Before connecting, the plugin therefore checks
-that the registered `pid` is alive and its own to signal, and that this process listens on the registered port
-(`lsof -a -p <pid> -iTCP:<port> -sTCP:LISTEN`). A registration without a pid, or an `lsof` that cannot be run,
-is let through.
+that the registered `pid` is alive and its own to signal, and asks `lsof -a -p <pid> -iTCP:<port> -sTCP:LISTEN`
+which addresses that process listens on.
+
+- The address has to be the one the request goes to, or the wildcard of the same family. A port alone is not
+  enough: `localhost` stands for `127.0.0.1` and `::1`, and the service may hold one while another program holds
+  the other. The address the service was found on is passed to the request as its name lookup, so the name is
+  never resolved a second time.
+- What cannot be checked is refused: a registration without a pid, and an `lsof` that fails or takes more than
+  ten seconds. The next attempt follows five seconds later.
+- A gap remains between the check and the connection, a few milliseconds in which the service would have to die
+  and another program take its port. The check narrows the window from "until OpenCode is next started" to that.
 
 **The stream is asked for twelve event types.** Without a `types` filter it carries everything, including text as
 it is generated and the input and output of tools. `server.connected` is always sent first and is not a valid
