@@ -180,9 +180,10 @@ SpecForge, since `limits` names the models that have a limit of their own.
 **ChatGPT's endpoint answered a client that names itself.** The request carries `User-Agent: agent-deck/<version>`
 and was not challenged. SpecForge sends a `Content-Type` header with these GET requests; `Accept` is sent instead.
 
-**Not exercised: the keys inside Stream Deck.** The readers were run against both endpoints from a terminal, and
-the images were rendered and looked at. That `security` reads the Keychain item without a prompt when the plugin
-runs under Stream Deck is assumed from SpecForge doing the same, not observed.
+**Under Stream Deck, both keys got a reading at the first attempt** (Stream Deck's own Node.js 24.22.1). The
+readers had been run against both endpoints from a terminal before. Whether macOS asked before it let `security`
+read the Keychain item was not recorded; a prompt that goes unanswered shows as a dimmed key or **NO DATA**, not as
+**SIGN IN**.
 
 ## Stream Deck
 
