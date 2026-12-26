@@ -65,8 +65,8 @@ or app the session was started from, and that service offers a stream of events.
 1. The service registers where it listens, its process id and the password it asks for in
    `~/.local/state/opencode/service.json`, a file only you can read. The plugin reads that file, and sends the
    password only to an address on this Mac, and only while the registered process is alive and is the one
-   listening there (checked with `lsof`): the file outlives a service that dies, and its port is then free for
-   any other program to take.
+   listening at that very address (checked with `lsof`): the file outlives a service that dies, and its port is
+   then free for any other program to take. When that cannot be checked, the plugin does not connect.
 2. It asks the stream for twelve event types and no others: sessions being created, moved and deleted, turns
    starting and ending, and prompts being raised and answered. What the model writes and what tools return is
    never sent. A prompt's event does name the command or the question, and looking a session up returns its

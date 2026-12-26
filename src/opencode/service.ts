@@ -1,5 +1,6 @@
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
+import type { LookupFunction } from "node:net";
 import { join } from "node:path";
 
 import { run } from "../sessions/processes";
@@ -7,6 +8,12 @@ import { record } from "./json";
 
 /** Name the service expects in HTTP Basic authentication; the password is the secret. */
 const SERVICE_USER = "opencode";
+
+/**
+ * Time limit of the check on which process listens at the service's address, in milliseconds. `lsof` answers in a
+ * few hundredths of a second, but when it does not the service goes unwatched, so a busy machine gets some slack.
+ */
+const LISTENERS_TIMEOUT_MS = 10_000;
 
 /** Largest JSON answer that is read, in bytes. The answers the plugin asks for are a few hundred bytes. */
 const MAX_JSON_BYTES = 1024 * 1024;
@@ -21,6 +28,20 @@ export type ServiceRegistration = {
 
 	/** Process id of the service, when the registration names one. */
 	pid?: number;
+
+	/**
+	 * The address the service was found listening on, once {@link verifyRegistration} has checked it. Requests
+	 * connect to this address and no other, whatever the host name in the URL resolves to.
+	 */
+	address?: Listener;
+};
+
+/** A socket address a process listens on. */
+export type Listener = {
+	family: 4 | 6;
+
+	/** The address, without brackets; `*` stands for every address of the family. */
+	address: string;
 };
 
 /** A failure to reach the service, with a message that is safe to log: it never holds the password. */
@@ -85,15 +106,53 @@ export function parseRegistration(content: string): ServiceRegistration {
 }
 
 /**
- * Determines whether a process listens on a TCP port.
+ * Lists the addresses on which a process listens on a TCP port.
  * @param pid Process id.
  * @param port Port number.
- * @returns Whether it does, or `undefined` when that could not be found out.
+ * @returns The addresses, none when it does not listen on the port, or `undefined` when that could not be found out.
  */
-async function listensOn(pid: number, port: number): Promise<boolean | undefined> {
-	// lsof exits with 0 when it has something to list and with 1 when it has nothing.
-	const { status } = await run("/usr/sbin/lsof", ["-nP", "-a", "-p", String(pid), `-iTCP:${port}`, "-sTCP:LISTEN"]);
-	return status === 0 ? true : status === 1 ? false : undefined;
+async function listenersOf(pid: number, port: number): Promise<Listener[] | undefined> {
+	// One field to a line: `t` is the type of the socket and `n` its name, such as `tIPv4` and `n127.0.0.1:49374`.
+	const args = ["-nP", "-a", "-p", String(pid), `-iTCP:${port}`, "-sTCP:LISTEN", "-Ftn"];
+	const { status, stdout } = await run("/usr/sbin/lsof", args, LISTENERS_TIMEOUT_MS);
+	if (status === 1) {
+		// How lsof says that it has nothing to list.
+		return [];
+	}
+
+	return status === 0 ? parseListeners(stdout, port) : undefined;
+}
+
+/**
+ * Reads the listening sockets out of what `lsof -Ftn` printed.
+ * @param output Output of lsof.
+ * @param port The port that was asked about.
+ * @returns The address of each socket.
+ */
+export function parseListeners(output: string, port: number): Listener[] {
+	const listeners: Listener[] = [];
+	let family: 4 | 6 | undefined;
+	for (const line of output.split("\n")) {
+		if (line.startsWith("t")) {
+			family = line === "tIPv4" ? 4 : line === "tIPv6" ? 6 : undefined;
+		} else if (line.startsWith("n") && line.endsWith(`:${port}`) && family !== undefined) {
+			const address = line.slice(1, -`:${port}`.length);
+			listeners.push({ family, address: address.replace(/^\[(.*)\]$/, "$1") });
+		}
+	}
+
+	return listeners;
+}
+
+/**
+ * Lists the addresses a request to a host of this machine may be sent to.
+ * @param hostname Host name of the service's URL; one of those {@link parseRegistration} accepts.
+ * @returns The addresses, the preferred one first.
+ */
+function loopbackAddresses(hostname: string): Listener[] {
+	const v4: Listener = { family: 4, address: "127.0.0.1" };
+	const v6: Listener = { family: 6, address: "::1" };
+	return hostname === "localhost" ? [v4, v6] : hostname === "[::1]" ? [v6] : [v4];
 }
 
 /**
@@ -101,22 +160,25 @@ async function listensOn(pid: number, port: number): Promise<boolean | undefined
  *
  * The registration file outlives a service that dies. The port it names is then free for any program, of any user
  * of the machine, to listen on and be handed the password, which stays valid for the service's next run. So before
- * the password is sent anywhere, the process the file names has to be alive, belong to the user, and be the one
- * that listens on that port.
+ * the password is sent anywhere, the process the file names has to be alive, belong to the user, and be found
+ * listening at the very address the request will go to. `localhost` stands for two addresses, of which the
+ * service may hold one and another program the other; the one the service holds is recorded, and requests are
+ * sent there alone.
  *
- * A registration without a process id cannot be checked, and neither can a port when `lsof` fails to run; those
- * are let through rather than leave OpenCode unwatched.
+ * What cannot be checked is refused: a registration that names no process, or a machine on which `lsof` gives no
+ * answer. The monitor tries again in a few seconds, so nothing is lost but time.
  * @param registration Where the service says it is.
- * @param listens Finds out whether a process listens on a port; replaceable for tests.
- * @throws {ServiceError} When the registered process is gone, or is not the one listening.
+ * @param listeners Lists the addresses a process listens on for a port; replaceable for tests.
+ * @returns The registration, with the address to send requests to.
+ * @throws {ServiceError} When the registered process is gone, is not the one listening, or cannot be checked.
  */
 export async function verifyRegistration(
 	registration: ServiceRegistration,
-	listens: (pid: number, port: number) => Promise<boolean | undefined> = listensOn,
-): Promise<void> {
+	listeners: (pid: number, port: number) => Promise<Listener[] | undefined> = listenersOf,
+): Promise<ServiceRegistration> {
 	const { pid, url } = registration;
 	if (pid === undefined) {
-		return;
+		throw new ServiceError("its registration file names no process to check the address against");
 	}
 
 	try {
@@ -127,9 +189,20 @@ export async function verifyRegistration(
 	}
 
 	const port = url.port === "" ? (url.protocol === "https:" ? 443 : 80) : Number.parseInt(url.port, 10);
-	if ((await listens(pid, port)) === false) {
-		throw new ServiceError("another program listens at the address it registered");
+	const found = await listeners(pid, port);
+	if (found === undefined) {
+		throw new ServiceError("it could not be checked which program listens at the address it registered");
 	}
+
+	// A socket bound to every address of the family takes what is sent to the loopback address too.
+	const address = loopbackAddresses(url.hostname).find((wanted) =>
+		found.some((each) => each.family === wanted.family && (each.address === wanted.address || each.address === "*")),
+	);
+	if (address === undefined) {
+		throw new ServiceError("it is not the program listening at the address it registered");
+	}
+
+	return { ...registration, address };
 }
 
 /**
@@ -153,10 +226,14 @@ export function get(
 	return new Promise((resolve, reject) => {
 		const url = new URL(path, registration.url);
 		const credentials = Buffer.from(`${SERVICE_USER}:${registration.password}`).toString("base64");
+		const { address } = registration;
 		const request = (url.protocol === "https:" ? httpsRequest : httpRequest)(url, {
 			method: "GET",
 			// A connection of its own, closed when the response ends: nothing is left behind in a pool.
 			agent: false,
+			// A host name goes to the address that was checked, not to whatever it resolves to. A literal address
+			// in the URL is never looked up, and is the one that was checked.
+			lookup: address === undefined ? undefined : pinnedTo(address),
 			headers: { Accept: accept, Authorization: `Basic ${credentials}` },
 			signal,
 		});
@@ -174,6 +251,21 @@ export function get(
 		request.on("close", () => reject(new ServiceError("it closed the connection without an answer")));
 		request.end();
 	});
+}
+
+/**
+ * Builds a replacement for the name lookup of a request that answers every name with one address.
+ * @param pinned The address.
+ * @returns The lookup function, as `net.connect` calls it.
+ */
+function pinnedTo({ address, family }: Listener): LookupFunction {
+	return (_hostname, options, callback) => {
+		if (options.all) {
+			callback(null, [{ address, family }]);
+		} else {
+			callback(null, address, family);
+		}
+	};
 }
 
 /**
