@@ -86,5 +86,5 @@ Stream Deck scales for the device.
 port is open to every user and program on the machine, and to web pages; and while the plugin is not running,
 anyone can listen on it in the plugin's place and receive what the hooks post, which includes prompts and tool
 output. An automated security review of the first version flagged both. The server therefore listens on
-`~/Library/Application Support/uk.avantmedia.claude-agents/hook.sock`, in a directory created with mode 0700,
+`~/Library/Application Support/uk.avantmedia.agent-deck/hook.sock`, in a directory created with mode 0700,
 and the hooks reach it with `curl --unix-socket`. There is no port to configure or to collide with.

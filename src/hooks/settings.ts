@@ -23,6 +23,9 @@ export type HookTarget = {
 	/** Path that accepts hook events. It identifies our entries, so it must be unique to this plugin. */
 	path: string;
 
+	/** Paths earlier versions posted to; entries that use them are ours too, and get replaced or removed. */
+	formerPaths?: string[];
+
 	/** Name of the header in which the hook command reports the pid of Claude Code. */
 	pidHeader: string;
 };
@@ -109,8 +112,9 @@ export function desiredHooks(target: HookTarget): Record<string, MatcherGroup> {
 
 /**
  * Determines whether a hook handler was added by this plugin: a command that mentions a local URL with our path,
- * or an HTTP hook that posts to one. Any local host name and port count, so that entries written by an earlier
- * version, which posted to a TCP port, are recognised and replaced too.
+ * or an HTTP hook that posts to one. Any local host name and port count, and so do the paths of earlier versions,
+ * so that entries written before the plugin was renamed, or when it still posted to a TCP port, are recognised
+ * and replaced too.
  * @param handler A hook handler from settings.json.
  * @param target The hook server.
  * @returns `true` when the handler is ours.
@@ -121,7 +125,8 @@ export function isOwnHandler(handler: unknown, target: HookTarget): boolean {
 	}
 
 	const { type, url, command } = handler as HookHandler;
-	const ours = new RegExp(`http://(?:localhost|127\\.0\\.0\\.1)(?::\\d+)?${escapeRegExp(target.path)}(?![\\w/.-])`);
+	const paths = [target.path, ...(target.formerPaths ?? [])].map(escapeRegExp).join("|");
+	const ours = new RegExp(`http://(?:localhost|127\\.0\\.0\\.1)(?::\\d+)?(?:${paths})(?![\\w/.-])`);
 	if (type === "http") {
 		return typeof url === "string" && ours.test(url);
 	}

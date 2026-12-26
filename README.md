@@ -1,4 +1,4 @@
-# Claude Agents for Stream Deck
+# Agent Deck
 
 A Stream Deck plugin with one key, **Agents**, that shows live how many Claude Code sessions on this Mac are
 running and how many are waiting on you.
@@ -20,7 +20,7 @@ Claude Code ──hook──▶ curl ──POST──▶ Unix socket (inside the
 
 1. Claude Code [hooks](https://code.claude.com/docs/en/hooks) run a one-line `curl` command that posts each
    event's JSON payload to a small HTTP server inside the plugin process. The server listens on a Unix domain
-   socket, `~/Library/Application Support/uk.avantmedia.claude-agents/hook.sock`, in a directory only you can
+   socket, `~/Library/Application Support/uk.avantmedia.agent-deck/hook.sock`, in a directory only you can
    enter; it has no network port.
 2. The plugin keeps the sessions in memory, keyed by session id: state, working directory, time of the last
    event, and the pid and tty of the Claude Code process.
@@ -59,12 +59,12 @@ without events instead.
 
 ```sh
 npm install
-npm run build        # type-checks, then bundles src/ into uk.avantmedia.claude-agents.sdPlugin/bin/plugin.js
+npm run build        # type-checks, then bundles src/ into uk.avantmedia.agent-deck.sdPlugin/bin/plugin.js
 npm run validate     # streamdeck validate
 npm run link         # streamdeck link: installs the plugin into Stream Deck as a symlink to this folder
 ```
 
-Then drag **Agents** from the *Claude Agents* category onto a key.
+Then drag **Agents** from the *Agent Deck* category onto a key.
 
 `npm run watch` rebuilds on change and restarts the plugin, without type-checking and with source maps;
 `npm run restart` restarts it; `npm run unlink` removes it from Stream Deck.
@@ -104,9 +104,9 @@ Each hook is this command, with the event's payload on standard input:
 
 ```sh
 /usr/bin/curl -q --noproxy '*' -s -o /dev/null -m 1 --connect-timeout 0.5 \
-  --unix-socket "$HOME/Library/Application Support/uk.avantmedia.claude-agents/hook.sock" \
+  --unix-socket "$HOME/Library/Application Support/uk.avantmedia.agent-deck/hook.sock" \
   -H 'Content-Type: application/json' -H 'Expect:' -H "x-claude-pid: $PPID" \
-  --data-binary @- http://localhost/uk.avantmedia.claude-agents/event >/dev/null 2>&1 || true
+  --data-binary @- http://localhost/uk.avantmedia.agent-deck/event >/dev/null 2>&1 || true
 ```
 
 It takes about 20 ms, whether or not the plugin is listening. When Stream Deck is not running the connection
@@ -132,10 +132,10 @@ works. A background session has no terminal tab of its own, so it is matched by 
 
 ## Troubleshooting
 
-- **Logs** are in `uk.avantmedia.claude-agents.sdPlugin/logs/`. Each state change is one line; payloads are never
+- **Logs** are in `uk.avantmedia.agent-deck.sdPlugin/logs/`. Each state change is one line; payloads are never
   logged, since they hold prompts and tool input.
 - **Current state**:
-  `curl --unix-socket "$HOME/Library/Application Support/uk.avantmedia.claude-agents/hook.sock" http://localhost/uk.avantmedia.claude-agents/state`
+  `curl --unix-socket "$HOME/Library/Application Support/uk.avantmedia.agent-deck/hook.sock" http://localhost/uk.avantmedia.agent-deck/state`
 - **The key stays at zero**: check that the hooks are installed (`npm run hooks:diff` reports nothing to do) and
   that the plugin is listening (first line of the log). Hooks do nothing while `disableAllHooks` is set.
 
@@ -154,7 +154,7 @@ works. A background session has no terminal tab of its own, so it is matched by 
 npm test             # unit tests: session state machine, reaper, process lookup, settings merge, key image
 npm run typecheck
 npm run images       # regenerates the static images; needs rsvg-convert (brew install librsvg)
-npm run pack         # packages the built plugin as dist/uk.avantmedia.claude-agents.streamDeckPlugin
+npm run pack         # packages the built plugin as dist/uk.avantmedia.agent-deck.streamDeckPlugin
 ```
 
 Every pull request and every push to `main` is tested, built, validated and packaged by GitHub Actions

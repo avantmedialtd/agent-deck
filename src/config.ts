@@ -6,7 +6,7 @@
  */
 
 /** Unique identifier of the plugin; must match `UUID` in the manifest. */
-export const PLUGIN_UUID = "uk.avantmedia.claude-agents";
+export const PLUGIN_UUID = "uk.avantmedia.agent-deck";
 
 /** Unique identifier of the "Agents" key action; must match the action `UUID` in the manifest. */
 export const AGENTS_ACTION_UUID = `${PLUGIN_UUID}.agents`;
@@ -22,6 +22,12 @@ export const SOCKET_HOME_PATH = `Library/Application Support/${PLUGIN_UUID}/hook
 
 /** Path Claude Code posts hook events to. The plugin UUID makes our hook entries recognisable in settings.json. */
 export const HOOK_PATH = `/${PLUGIN_UUID}/event`;
+
+/**
+ * Paths hook events were posted to under earlier names of the plugin. Hook entries that use them are still
+ * recognised as ours, so that installing replaces them and uninstalling removes them.
+ */
+export const FORMER_HOOK_PATHS = ["/uk.avantmedia.claude-agents/event"];
 
 /** Path that returns the current session snapshot as JSON, for debugging. */
 export const STATE_PATH = `/${PLUGIN_UUID}/state`;

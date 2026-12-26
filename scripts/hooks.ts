@@ -25,7 +25,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 
-import { HOOK_PATH, PID_HEADER, SOCKET_HOME_PATH } from "../src/config.ts";
+import { FORMER_HOOK_PATHS, HOOK_PATH, PID_HEADER, SOCKET_HOME_PATH } from "../src/config.ts";
 import { mergeHooks, unmergeHooks, type HookTarget, type Settings } from "../src/hooks/settings.ts";
 
 const USAGE = "Usage: node scripts/hooks.ts <install|uninstall> [--dry-run] [--settings <file>]";
@@ -50,7 +50,12 @@ if (positionals.length !== 1 || (command !== "install" && command !== "uninstall
 }
 
 // The socket is the one the plugin is built to listen on; hooks for any other would post to nobody.
-const target: HookTarget = { socketHomePath: SOCKET_HOME_PATH, path: HOOK_PATH, pidHeader: PID_HEADER };
+const target: HookTarget = {
+	socketHomePath: SOCKET_HOME_PATH,
+	path: HOOK_PATH,
+	formerPaths: FORMER_HOOK_PATHS,
+	pidHeader: PID_HEADER,
+};
 const dryRun = values["dry-run"];
 
 // Settings are often a symlink into a dotfiles repository: edit the file it points to, not the link. A link
@@ -152,7 +157,7 @@ function serialise(value: Settings, original: string): string {
  * @returns The diff.
  */
 function diff(oldText: string, newText: string, label: string): string {
-	const directory = mkdtempSync(join(tmpdir(), "claude-agents-hooks-"));
+	const directory = mkdtempSync(join(tmpdir(), "agent-deck-hooks-"));
 	try {
 		const oldFile = join(directory, "before.json");
 		const newFile = join(directory, "after.json");

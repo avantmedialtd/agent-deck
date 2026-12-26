@@ -1,12 +1,12 @@
 {
 	"$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
-	"Name": "Claude Agents",
+	"Name": "Agent Deck",
 	"Version": "0.1.0.0",
 	"Author": "Avant Media",
 	"Actions": [
 		{
 			"Name": "Agents",
-			"UUID": "uk.avantmedia.claude-agents.agents",
+			"UUID": "uk.avantmedia.agent-deck.agents",
 			"Icon": "imgs/actions/agents/icon",
 			"Tooltip": "Shows how many Claude Code sessions are running and how many are waiting on you. Press to bring the longest-waiting session's terminal to the front.",
 			"Controllers": [
@@ -22,7 +22,7 @@
 			]
 		}
 	],
-	"Category": "Claude Agents",
+	"Category": "Agent Deck",
 	"CategoryIcon": "imgs/plugin/category-icon",
 	"CodePath": "bin/plugin.js",
 	"Description": "Shows how many Claude Code sessions are running and how many are waiting on you.",
@@ -40,5 +40,5 @@
 	"Nodejs": {
 		"Version": "24"
 	},
-	"UUID": "uk.avantmedia.claude-agents"
+	"UUID": "uk.avantmedia.agent-deck"
 }
