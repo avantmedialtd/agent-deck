@@ -44,6 +44,6 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: uk.avantmedia.claude-agents.streamDeckPlugin
-          path: dist/uk.avantmedia.claude-agents.streamDeckPlugin
+          name: uk.avantmedia.agent-deck.streamDeckPlugin
+          path: dist/uk.avantmedia.agent-deck.streamDeckPlugin
           if-no-files-found: error

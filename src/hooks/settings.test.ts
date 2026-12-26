@@ -12,14 +12,15 @@ import {
 } from "./settings";
 
 const target: HookTarget = {
-	socketHomePath: "Library/Application Support/uk.avantmedia.claude-agents/hook.sock",
-	path: "/uk.avantmedia.claude-agents/event",
+	socketHomePath: "Library/Application Support/uk.avantmedia.agent-deck/hook.sock",
+	path: "/uk.avantmedia.agent-deck/event",
+	formerPaths: ["/uk.avantmedia.claude-agents/event"],
 	pidHeader: "x-claude-pid",
 };
 
-const url = "http://localhost/uk.avantmedia.claude-agents/event";
+const url = "http://localhost/uk.avantmedia.agent-deck/event";
 
-/** URL an earlier version posted to, over a TCP port. */
+/** URL the first version posted to: a TCP port, and the plugin's former name. */
 const legacyUrl = "http://127.0.0.1:47800/uk.avantmedia.claude-agents/event";
 
 /** One of our hook handlers, as installed. */
@@ -29,12 +30,24 @@ const own = { type: "command", command: hookCommand(target), timeout: 2 };
 const legacyCommand = { type: "command", command: `/usr/bin/curl -s --data-binary @- ${legacyUrl} || true`, timeout: 2 };
 const legacyHttp = { type: "http", url: legacyUrl, timeout: 1 };
 
+/** The hook exactly as installed under the plugin's former name, over the socket. */
+const formerNameCommand = {
+	type: "command",
+	command:
+		`/usr/bin/curl -q --noproxy '*' -s -o /dev/null -m 1 --connect-timeout 0.5 ` +
+		`--unix-socket "$HOME/Library/Application Support/uk.avantmedia.claude-agents/hook.sock" ` +
+		`-H 'Content-Type: application/json' -H 'Expect:' -H "x-claude-pid: $PPID" --data-binary @- ` +
+		`http://localhost/uk.avantmedia.claude-agents/event >/dev/null 2>&1 || true`,
+	timeout: 2,
+};
+
 /** Settings holding an earlier version's hooks next to the user's own. */
 function legacySettings(): Settings {
 	const settings = existingSettings();
 	const hooks = settings.hooks as Record<string, unknown[]>;
 	hooks.Stop.push({ hooks: [legacyCommand] });
 	hooks.SessionEnd = [{ hooks: [legacyHttp] }];
+	hooks.Interrupt = [{ hooks: [formerNameCommand] }];
 	return settings;
 }
 
@@ -124,7 +137,7 @@ describe("hookCommand", () => {
 
 	it("talks to the plugin's socket in the user's home directory, not to a port", () => {
 		expect(command).toContain(
-			` --unix-socket "$HOME/Library/Application Support/uk.avantmedia.claude-agents/hook.sock" `,
+			` --unix-socket "$HOME/Library/Application Support/uk.avantmedia.agent-deck/hook.sock" `,
 		);
 		expect(hookUrl(target)).toBe(url);
 		expect(command).not.toMatch(/127\.0\.0\.1|:\d{2,5}\//);
@@ -174,6 +187,7 @@ describe("mergeHooks", () => {
 		const ours = handlers(merged).filter(([, handler]) => isOwnHandler(handler, target));
 		expect(ours).toHaveLength(15);
 		expect(JSON.stringify(merged)).not.toContain("127.0.0.1:47800");
+		expect(JSON.stringify(merged)).not.toContain("claude-agents");
 		expect(mergeHooks(merged, target)).toBe(merged);
 		expect(unmergeHooks(merged, target)).toEqual(existingSettings());
 	});
@@ -246,14 +260,17 @@ describe("isOwnHandler", () => {
 		expect(isOwnHandler(own, target)).toBe(true);
 		expect(isOwnHandler(legacyCommand, target)).toBe(true);
 		expect(isOwnHandler(legacyHttp, target)).toBe(true);
+		expect(isOwnHandler(formerNameCommand, target)).toBe(true);
+		expect(isOwnHandler({ type: "http", url: "http://127.0.0.1:47800/uk.avantmedia.agent-deck/event" }, target)).toBe(true);
+		expect(isOwnHandler(formerNameCommand, { ...target, formerPaths: undefined })).toBe(false);
 		expect(isOwnHandler({ type: "command", command: `curl -s ${url} || true` }, target)).toBe(true);
 	});
 
 	it("does not claim other people's hooks", () => {
 		expect(isOwnHandler({ type: "http", url: "http://127.0.0.1:47800/other" }, target)).toBe(false);
 		expect(isOwnHandler({ type: "http", url: `${url}s` }, target)).toBe(false);
-		expect(isOwnHandler({ type: "http", url: "http://example.com/uk.avantmedia.claude-agents/event" }, target)).toBe(false);
-		expect(isOwnHandler({ type: "command", command: "echo uk.avantmedia.claude-agents" }, target)).toBe(false);
+		expect(isOwnHandler({ type: "http", url: "http://example.com/uk.avantmedia.agent-deck/event" }, target)).toBe(false);
+		expect(isOwnHandler({ type: "command", command: "echo uk.avantmedia.agent-deck" }, target)).toBe(false);
 		expect(isOwnHandler({ type: "prompt", prompt: url }, target)).toBe(false);
 		expect(isOwnHandler("http", target)).toBe(false);
 		expect(isOwnHandler(null, target)).toBe(false);

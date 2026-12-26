@@ -3,8 +3,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 
-const sdPlugin = "uk.avantmedia.claude-agents.sdPlugin";
-const pluginUuid = "uk.avantmedia.claude-agents";
+const sdPlugin = "uk.avantmedia.agent-deck.sdPlugin";
+const pluginUuid = "uk.avantmedia.agent-deck";
 
 /**
  * Finishes the bundle the way Stream Deck needs it, and keeps the running plugin current while watching.
