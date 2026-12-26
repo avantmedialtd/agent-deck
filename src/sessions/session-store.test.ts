@@ -577,6 +577,121 @@ describe("background tasks", () => {
 	});
 });
 
+describe("scheduled wakeups", () => {
+	const once = { id: "c1", schedule: "50 23 * * *", recurring: false, prompt: "check in", next_fire_at: 1_798_329_000_000 };
+	const loop = { id: "c2", schedule: "*/5 * * * *", recurring: true, prompt: "check the build" };
+	const shell = { id: "b1", type: "shell", status: "running", description: "Run the tests", command: "npm test" };
+
+	/** Builds a `Stop` that reports the given wakeups as scheduled, and no background tasks. */
+	const stop = (...wakeups: unknown[]) => event("Stop", { background_tasks: [], session_crons: wakeups });
+
+	it("keeps running after the turn ends while a wakeup is scheduled", () => {
+		const { store } = setup();
+		expect(counts(store, [event("UserPromptSubmit"), stop(once)])).toEqual({ running: 1, waiting: 0, idle: 0 });
+		expect(store.get("s1")).toMatchObject({ state: "running", backgroundTasks: 0, scheduledWakeups: 1 });
+	});
+
+	it("is idle once the turn the wakeup started ends with nothing scheduled", () => {
+		const { store } = setup();
+		expect(counts(store, [event("UserPromptSubmit"), stop(once), event("UserPromptSubmit"), stop()])).toEqual({
+			running: 0,
+			waiting: 0,
+			idle: 1,
+		});
+		expect(store.get("s1")?.scheduledWakeups).toBe(0);
+	});
+
+	it("keeps running from one iteration of a recurring wakeup to the next", () => {
+		const { store } = setup();
+		expect(
+			counts(store, [event("UserPromptSubmit"), stop(loop), event("UserPromptSubmit"), stop(loop), event("UserPromptSubmit")]),
+		).toEqual({ running: 1, waiting: 0, idle: 0 });
+		expect(counts(store, [stop(loop)])).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+
+	it("keeps running until neither a wakeup nor a background task is left", () => {
+		const { store } = setup();
+		const both = event("Stop", { background_tasks: [shell], session_crons: [once] });
+		expect(counts(store, [event("UserPromptSubmit"), both])).toEqual({ running: 1, waiting: 0, idle: 0 });
+		expect(store.get("s1")).toMatchObject({ backgroundTasks: 1, scheduledWakeups: 1 });
+		// The command finished; the wakeup is still due.
+		expect(counts(store, [event("UserPromptSubmit"), stop(once)])).toEqual({ running: 1, waiting: 0, idle: 0 });
+		// The wakeup fired, and the command it started is in flight.
+		expect(counts(store, [event("UserPromptSubmit"), event("Stop", { background_tasks: [shell], session_crons: [] })])).toEqual({
+			running: 1,
+			waiting: 0,
+			idle: 0,
+		});
+		expect(counts(store, [event("UserPromptSubmit"), stop()])).toEqual({ running: 0, waiting: 0, idle: 1 });
+	});
+
+	it("is idle after a Stop that lists no wakeups, as Claude Code sent it before it reported them", () => {
+		const { store } = setup();
+		expect(counts(store, [event("UserPromptSubmit"), stop(once), event("UserPromptSubmit"), event("Stop")])).toEqual({
+			running: 0,
+			waiting: 0,
+			idle: 1,
+		});
+	});
+
+	it("ignores a list of wakeups that is not a list", () => {
+		const { store } = setup();
+		expect(counts(store, [event("UserPromptSubmit"), event("Stop", { session_crons: { id: "c1" } })])).toEqual({
+			running: 0,
+			waiting: 0,
+			idle: 1,
+		});
+	});
+
+	it.each(["StopFailure", "Interrupt"])("forgets the wakeups on %s, which does not say which are left", (name) => {
+		const { store } = setup();
+		expect(counts(store, [event("UserPromptSubmit"), stop(once), event("UserPromptSubmit"), event(name)])).toEqual({
+			running: 0,
+			waiting: 0,
+			idle: 1,
+		});
+	});
+
+	it("forgets the wakeups when the session is resumed, but not when it is compacted", () => {
+		const { store } = setup();
+		expect(counts(store, [event("UserPromptSubmit"), stop(once), event("SessionStart", { source: "compact" })])).toEqual({
+			running: 1,
+			waiting: 0,
+			idle: 0,
+		});
+		expect(counts(store, [event("SessionStart", { source: "resume" })])).toEqual({ running: 0, waiting: 0, idle: 1 });
+	});
+
+	it("keeps running through idle_prompt: nothing was typed, but the wakeup is still due", () => {
+		const { store } = setup();
+		expect(
+			counts(store, [event("UserPromptSubmit"), stop(once), event("Notification", { notification_type: "idle_prompt" })]),
+		).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+
+	it("takes the wakeups a SubagentStop lists as the latest word", () => {
+		const { store } = setup();
+		const inAgent = { agent_id: "agent-1" };
+		expect(counts(store, [event("UserPromptSubmit"), stop(once)])).toEqual({ running: 1, waiting: 0, idle: 0 });
+		// One that does not list them changes nothing.
+		expect(counts(store, [event("SubagentStop", inAgent)])).toEqual({ running: 1, waiting: 0, idle: 0 });
+		expect(counts(store, [event("SubagentStop", { ...inAgent, session_crons: [] })])).toEqual({
+			running: 0,
+			waiting: 0,
+			idle: 1,
+		});
+	});
+
+	it("waits on a prompt while a wakeup is scheduled, and runs again once it is answered", () => {
+		const { store } = setup();
+		const inAgent = { agent_id: "agent-1" };
+		expect(
+			counts(store, [event("UserPromptSubmit"), stop(once), event("PermissionRequest", { ...bash, ...inAgent })]),
+		).toEqual({ running: 0, waiting: 1, idle: 0 });
+		expect(counts(store, [event("PostToolUse", { ...bash, ...inAgent })])).toEqual({ running: 1, waiting: 0, idle: 0 });
+	});
+});
+
 describe("timing", () => {
 	it("records when the session was last heard from and when its state changed", () => {
 		const { clock, store } = setup();
@@ -700,6 +815,7 @@ describe("sessions reported by other agents", () => {
 			lastEventAt: 1_000,
 			stateSince: 1_000,
 			backgroundTasks: 0,
+			scheduledWakeups: 0,
 			process: undefined,
 		});
 		expect(store.get("s1")?.agent).toBe("claude");
