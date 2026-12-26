@@ -8,7 +8,7 @@
 			"Name": "Agents",
 			"UUID": "uk.avantmedia.agent-deck.agents",
 			"Icon": "imgs/actions/agents/icon",
-			"Tooltip": "Shows how many Claude Code sessions are running and how many are waiting on you. Press to bring the longest-waiting session's terminal to the front.",
+			"Tooltip": "Shows how many Claude Code and OpenCode sessions are running and how many are waiting on you. Press to bring the longest-waiting session's terminal to the front.",
 			"Controllers": [
 				"Keypad"
 			],
@@ -25,7 +25,7 @@
 	"Category": "Agent Deck",
 	"CategoryIcon": "imgs/plugin/category-icon",
 	"CodePath": "bin/plugin.js",
-	"Description": "Shows how many Claude Code sessions are running and how many are waiting on you.",
+	"Description": "Shows how many Claude Code and OpenCode sessions are running and how many are waiting on you.",
 	"Icon": "imgs/plugin/marketplace",
 	"SDKVersion": 3,
 	"Software": {

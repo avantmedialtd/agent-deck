@@ -7,7 +7,7 @@ import type { Log } from "../server/hook-server";
 import type { SessionStore } from "../sessions/session-store";
 
 /**
- * Key that shows how many Claude Code sessions are running and how many are waiting on the user. Pressing it
+ * Key that shows how many agent sessions are running and how many are waiting on the user. Pressing it
  * brings the terminal of the session that has waited the longest to the front.
  */
 @action({ UUID: AGENTS_ACTION_UUID })

@@ -554,3 +554,76 @@ describe("subscriptions", () => {
 		expect(snapshot.counts.running).toBe(1);
 	});
 });
+
+describe("sessions reported by other agents", () => {
+	const reported = { id: "ses_1", agent: "opencode", state: "running", cwd: "/work/project" } as const;
+
+	it("holds a reported session next to Claude Code's", () => {
+		const { store } = setup();
+		store.apply(event("UserPromptSubmit"));
+
+		expect(store.report(reported)).toBe("running");
+		expect(store.snapshot().counts).toEqual({ running: 2, waiting: 0, idle: 0, total: 2 });
+		expect(store.get("ses_1")).toEqual({
+			id: "ses_1",
+			agent: "opencode",
+			state: "running",
+			cwd: "/work/project",
+			firstSeenAt: 1_000,
+			lastEventAt: 1_000,
+			stateSince: 1_000,
+			process: undefined,
+		});
+		expect(store.get("s1")?.agent).toBe("claude");
+	});
+
+	it("follows the state it is told, and remembers since when", () => {
+		const { clock, store } = setup();
+		store.report(reported);
+
+		clock.now = 2_000;
+		expect(store.report({ ...reported, state: "waiting" })).toBe("waiting");
+		clock.now = 3_000;
+		store.report({ ...reported, state: "waiting" });
+
+		expect(store.get("ses_1")).toMatchObject({ state: "waiting", firstSeenAt: 1_000, stateSince: 2_000, lastEventAt: 3_000 });
+		expect(store.longestWaiting()?.id).toBe("ses_1");
+	});
+
+	it("notifies subscribers of a change, and only of a change", () => {
+		const { store } = setup();
+		const seen: string[] = [];
+		store.subscribe(({ sessions }) => seen.push(sessions.map((session) => `${session.state} in ${session.cwd}`).join()));
+
+		store.report(reported);
+		store.report(reported);
+		store.report({ ...reported, state: "waiting" });
+		store.report({ ...reported, state: "waiting", cwd: "/work/elsewhere" });
+		store.remove("ses_1");
+
+		expect(seen).toEqual(["running in /work/project", "waiting in /work/project", "waiting in /work/elsewhere", ""]);
+	});
+
+	it("picks the session that has waited the longest, whichever agent it belongs to", () => {
+		const { clock, store } = setup();
+		store.report({ ...reported, state: "waiting" });
+		clock.now = 2_000;
+		store.apply(event("PermissionRequest", bash));
+
+		expect(store.longestWaiting()?.id).toBe("ses_1");
+		store.remove("ses_1");
+		expect(store.longestWaiting()?.id).toBe("s1");
+	});
+
+	it("keeps the two kinds apart when an id is used by both", () => {
+		const { store } = setup();
+		store.report(reported);
+		expect(store.apply(event("UserPromptSubmit", { session_id: "ses_1" }))).toBeUndefined();
+		expect(store.apply(event("SessionEnd", { session_id: "ses_1" }))).toBeUndefined();
+		expect(store.get("ses_1")).toMatchObject({ agent: "opencode", state: "running" });
+
+		store.apply(event("UserPromptSubmit"));
+		expect(store.report({ ...reported, id: "s1", state: "waiting" })).toBeUndefined();
+		expect(store.get("s1")).toMatchObject({ agent: "claude", state: "running" });
+	});
+});

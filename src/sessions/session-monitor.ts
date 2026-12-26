@@ -2,6 +2,7 @@ import type { HookRequest, Log } from "../server/hook-server";
 import { describeProcesses, describeSessionProcess } from "./processes";
 import { reapSessions } from "./reaper";
 import type { SessionStore } from "./session-store";
+import { shortId } from "./short-id";
 
 /** Options of {@link SessionMonitor}. */
 export type SessionMonitorOptions = {
@@ -15,8 +16,8 @@ export type SessionMonitorOptions = {
 };
 
 /**
- * Feeds hook events into the store, and keeps the store honest about sessions that end without saying so: it
- * records the Claude Code process behind each session and removes the session once that process is gone.
+ * Feeds Claude Code's hook events into the store, and keeps the store honest about sessions that end without saying
+ * so: it records the Claude Code process behind each session and removes the session once that process is gone.
  */
 export class SessionMonitor {
 	readonly #store: SessionStore;
@@ -137,13 +138,4 @@ export class SessionMonitor {
 function describe({ event }: HookRequest): string {
 	const detail = event.notification_type ?? event.tool_name ?? event.source;
 	return `${event.hook_event_name}${detail ? `:${detail}` : ""}${event.agent_id ? " in subagent" : ""}`;
-}
-
-/**
- * Shortens a session id for logging.
- * @param id Session id.
- * @returns The first characters of the id.
- */
-function shortId(id: string): string {
-	return id.slice(0, 8);
 }
