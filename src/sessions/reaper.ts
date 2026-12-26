@@ -20,7 +20,7 @@ export type ReapOptions = {
 };
 
 /**
- * Removes the sessions that can no longer be alive. A terminal that is killed sends no `SessionEnd`, so:
+ * Removes the Claude Code sessions that can no longer be alive. A terminal that is killed sends no `SessionEnd`, so:
  * - a session whose process is known is removed once that process is gone (or its pid belongs to another
  *   process, which shows as a different start time);
  * - a session whose process could not be identified is removed once it has been silent for too long.
@@ -44,6 +44,12 @@ export async function reapSessions(
 		// The lookup is asynchronous: work from the session as it is now, not as it was before the lookup.
 		const current = store.get(session.id);
 		if (!current) {
+			continue;
+		}
+
+		// Only Claude Code sessions are judged here. A session of another agent is reported, and withdrawn, by
+		// whoever watches that agent; its silence means nothing, since nothing is heard from it between changes.
+		if (current.agent !== "claude") {
 			continue;
 		}
 

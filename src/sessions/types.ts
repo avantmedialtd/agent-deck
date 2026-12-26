@@ -1,7 +1,14 @@
 /**
- * What a Claude Code session is doing, from the point of view of the person at the keyboard.
+ * Which coding agent a session belongs to.
+ * - `claude`: Claude Code, which reports through hooks.
+ * - `opencode`: OpenCode, whose background service is watched for events.
+ */
+export type Agent = "claude" | "opencode";
+
+/**
+ * What a session is doing, from the point of view of the person at the keyboard.
  * - `running`: a turn is in progress.
- * - `waiting`: Claude is blocked on the user (permission prompt, question, plan approval, MCP elicitation).
+ * - `waiting`: the agent is blocked on the user (permission prompt, question, plan approval, MCP elicitation).
  * - `idle`: the turn has finished, or the session has only just started.
  */
 export type SessionState = "running" | "waiting" | "idle";
@@ -20,8 +27,11 @@ export type SessionProcess = {
 
 /** Read-only view of a session, as handed to subscribers. */
 export type Session = {
-	/** Claude Code session id. */
+	/** Session id, as the agent knows it. */
 	readonly id: string;
+
+	/** The agent the session belongs to. */
+	readonly agent: Agent;
 
 	/** Current state. */
 	readonly state: SessionState;
@@ -32,14 +42,29 @@ export type Session = {
 	/** When the session was first seen, in epoch milliseconds. */
 	readonly firstSeenAt: number;
 
-	/** When the last hook event arrived, in epoch milliseconds. */
+	/** When the session was last heard from, in epoch milliseconds. */
 	readonly lastEventAt: number;
 
 	/** When the session entered its current state, in epoch milliseconds. */
 	readonly stateSince: number;
 
-	/** The owning process, once identified. */
+	/** The owning process, once identified. OpenCode sessions have none: they live in a service shared by all of them. */
 	readonly process?: SessionProcess;
+};
+
+/** A session whose state was worked out outside the store; see `SessionStore.report`. */
+export type ReportedSession = {
+	/** Session id. */
+	id: string;
+
+	/** The agent the session belongs to. Claude Code sessions are driven by hook events instead. */
+	agent: Exclude<Agent, "claude">;
+
+	/** Current state. */
+	state: SessionState;
+
+	/** Working directory; an empty string when unknown. */
+	cwd: string;
 };
 
 /** Number of sessions by state. */

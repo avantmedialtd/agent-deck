@@ -2,7 +2,7 @@
 	"name": "agent-deck",
 	"version": "0.1.0",
 	"private": true,
-	"description": "Stream Deck key that shows how many Claude Code sessions are running and how many are waiting on you.",
+	"description": "Stream Deck key that shows how many Claude Code and OpenCode sessions are running and how many are waiting on you.",
 	"license": "MIT",
 	"type": "module",
 	"engines": {

@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 
 import type {
+	Agent,
 	HookEvent,
+	ReportedSession,
 	Session,
 	SessionCounts,
 	SessionProcess,
@@ -60,6 +62,7 @@ const ENDED_GRACE_MS = 10_000;
 /** Mutable state of one session. */
 type Entry = {
 	id: string;
+	agent: Agent;
 	cwd: string;
 	firstSeenAt: number;
 	lastEventAt: number;
@@ -73,15 +76,16 @@ type Entry = {
 };
 
 /**
- * In-memory record of the Claude Code sessions on this machine, driven by hook events.
+ * In-memory record of the agent sessions on this machine.
  *
- * The store is the single source of truth for every action: feed it events with {@link SessionStore.apply} and
- * read it with {@link SessionStore.snapshot} or {@link SessionStore.subscribe}. It knows nothing about Stream Deck,
- * so further actions (a dial that lists sessions, for example) can subscribe to the same instance.
+ * The store is the single source of truth for every action: feed it Claude Code's hook events with
+ * {@link SessionStore.apply} and the sessions of other agents with {@link SessionStore.report}, and read it with
+ * {@link SessionStore.snapshot} or {@link SessionStore.subscribe}. It knows nothing about Stream Deck, so further
+ * actions (a dial that lists sessions, for example) can subscribe to the same instance.
  *
- * A session's state is derived from two facts: whether a turn is in progress, and which prompts are currently
- * open. Prompts are tracked individually because a session can run several conversations at once (subagents),
- * and one of them finishing a tool call says nothing about a prompt another one is blocked on.
+ * A Claude Code session's state is derived from two facts: whether a turn is in progress, and which prompts are
+ * currently open. Prompts are tracked individually because a session can run several conversations at once
+ * (subagents), and one of them finishing a tool call says nothing about a prompt another one is blocked on.
  */
 export class SessionStore {
 	readonly #entries = new Map<string, Entry>();
@@ -98,7 +102,7 @@ export class SessionStore {
 	}
 
 	/**
-	 * Applies a hook event.
+	 * Applies a Claude Code hook event.
 	 * @param event Payload received from Claude Code.
 	 * @returns The session's state after the event, or `undefined` when the event was ignored or ended the session.
 	 */
@@ -106,6 +110,12 @@ export class SessionStore {
 		const id = event?.session_id;
 		const name = event?.hook_event_name;
 		if (typeof id !== "string" || id === "" || typeof name !== "string") {
+			return undefined;
+		}
+
+		let entry = this.#entries.get(id);
+		if (entry !== undefined && entry.agent !== "claude") {
+			// The id belongs to a session another agent reported; a hook event says nothing about that one.
 			return undefined;
 		}
 
@@ -127,11 +137,11 @@ export class SessionStore {
 		const agent = typeof event.agent_id === "string" ? event.agent_id : MAIN;
 		const isMain = agent === MAIN;
 
-		let entry = this.#entries.get(id);
 		const created = entry === undefined;
 		if (entry === undefined) {
 			entry = {
 				id,
+				agent: "claude",
 				cwd: "",
 				firstSeenAt: now,
 				lastEventAt: now,
@@ -242,6 +252,54 @@ export class SessionStore {
 		}
 
 		if (this.#deriveState(entry, now)) {
+			changed = true;
+		}
+
+		if (changed) {
+			this.#emit();
+		}
+
+		return entry.state;
+	}
+
+	/**
+	 * Records a session whose state was worked out elsewhere, or updates it. Claude Code sessions are not reported
+	 * this way: their state follows from hook events, see {@link SessionStore.apply}.
+	 * @param reported The session as it is now.
+	 * @returns The session's state, or `undefined` when the id belongs to a Claude Code session and nothing was changed.
+	 */
+	report(reported: ReportedSession): SessionState | undefined {
+		const now = this.#now();
+		let entry = this.#entries.get(reported.id);
+		if (entry !== undefined && entry.agent === "claude") {
+			return undefined;
+		}
+
+		let changed = entry === undefined;
+		if (entry === undefined) {
+			entry = {
+				id: reported.id,
+				agent: reported.agent,
+				cwd: reported.cwd,
+				firstSeenAt: now,
+				lastEventAt: now,
+				stateSince: now,
+				state: reported.state,
+				turnActive: false,
+				blockers: new Map(),
+			};
+			this.#entries.set(reported.id, entry);
+		}
+
+		entry.lastEventAt = now;
+		if (entry.cwd !== reported.cwd) {
+			entry.cwd = reported.cwd;
+			changed = true;
+		}
+
+		if (entry.state !== reported.state) {
+			entry.state = reported.state;
+			entry.stateSince = now;
 			changed = true;
 		}
 
@@ -506,6 +564,7 @@ function stableStringify(value: unknown): string {
 function toSession(entry: Entry): Session {
 	return {
 		id: entry.id,
+		agent: entry.agent,
 		state: entry.state,
 		cwd: entry.cwd,
 		firstSeenAt: entry.firstSeenAt,

@@ -53,6 +53,71 @@ the session to idle.
 **There is no event for an approved prompt.** A session shows as waiting from the prompt until the tool call
 completes. The brief already described this; it is noted here because it is visible with long-running commands.
 
+## OpenCode
+
+Observed with OpenCode 2.6.6; its [documentation](https://opencode.ai/docs/) describes the HTTP API as
+experimental, and does not describe the registration file or the authentication at all.
+
+**The service is watched; nothing is installed.** Claude Code has to be given hooks. OpenCode 2 already publishes
+what is needed: every session runs in one background service (`opencode serve --service`), which serves
+`GET /api/event`, a server-sent event stream "across all server locations". A plugin inside OpenCode was the
+alternative. A plugin for the terminal UI only sees the session open in that terminal and never runs for
+`opencode run`; a server plugin would have to be registered in the user's configuration, and would report the same
+events the stream already carries.
+
+**Where the service is, and how it authenticates, is read from its registration file.**
+`~/.local/state/opencode/service.json` (mode 0600) holds `url`, `pid` and `password`. The service answers `401`
+with `WWW-Authenticate: Basic`; the user name is `opencode`. The plugin sends the password only to `127.0.0.1`,
+`localhost` or `::1`: the file is trusted for the password, not for where to send it.
+
+**The registration outlives the service.** A service that is killed leaves the file behind, naming a port that
+any program of any user can then listen on, to be handed a password that stays valid for the service's next run.
+This is the risk the hook server avoids by not using a port at all. Before connecting, the plugin therefore checks
+that the registered `pid` is alive and its own to signal, and that this process listens on the registered port
+(`lsof -a -p <pid> -iTCP:<port> -sTCP:LISTEN`). A registration without a pid, or an `lsof` that cannot be run,
+is let through.
+
+**The stream is asked for twelve event types.** Without a `types` filter it carries everything, including text as
+it is generated and the input and output of tools. `server.connected` is always sent first and is not a valid
+filter value: asking for it is answered with `400`.
+
+**The stream has no memory.** Its description reads: "Volatile by contract: a slow consumer overflows and
+fails the stream, and events during disconnection are missed." So on every connection the plugin asks
+`GET /api/session/active` for the sessions with a turn in progress, and `GET /api/session/{id}/permission` and
+`.../form` for what each of them waits on; and on every disconnection it removes the OpenCode sessions from the
+store. A heartbeat comment arrives every 15 seconds or so; 45 seconds of silence are taken for a dead connection.
+Since the sessions are entered anew, how long one has been waiting is counted from the reconnection.
+
+**Pending prompts can only be listed per session.** `GET /api/permission/request` and `GET /api/form` answer for
+one location, the service's own directory by default, so they cannot be used to find every open prompt.
+
+**A turn that ends takes its prompts with it.** After `POST /api/session/{id}/interrupt`, a permission request
+that was still open stays listed by `GET /api/session/{id}/permission`, and no `permission.replied` follows. The
+tracker therefore drops a session's prompts when its turn ends, as it does for Claude Code on `Interrupt`. What
+remains: if the plugin connects while such a session is running a later turn, the leftover request is taken for
+an open prompt until that turn ends.
+
+**Events do not say where a session is.** Only `session.created` and `session.moved` carry a directory;
+`session.execution.started` and `permission.asked` carry a session id alone. A session that was created before the
+plugin connected is looked up once with `GET /api/session/{id}`, which also tells whether it is a subagent
+(`parentID`). Events are handled in order, one at a time, so that the end of a turn cannot overtake the lookup its
+start is waiting for.
+
+**Subagents are sessions.** A subagent runs as a child session and can outlive the turn that started it: when it
+finishes it "sends its last reply to the parent ... and wakes the parent". A session and the sessions below it are
+shown as one, which is running while any of them is.
+
+**`opencode run --archived` archives the session before it runs.** `session.archived` therefore says nothing
+about whether a session is at work, and is not listened for.
+
+**A failed turn is over.** `session.execution.failed` follows a series of `session.retry.scheduled` events,
+during which the session is still listed as active. It ends the turn like `StopFailure` does for Claude Code.
+
+**Not exercised: a permission prompt raised by a model's own tool call.** The prompts in the tests against the
+running service were raised through its API (`POST /api/session/{id}/permission`, with a session rule that asks),
+during a turn that was kept busy by a local model failing and retrying. That a session waiting on its own tool
+call stays in `GET /api/session/active` is assumed, not observed.
+
 ## Stream Deck
 
 **Node.js 24.** The docs require Node.js 24 or later for development, and the manifest's `Nodejs.Version`

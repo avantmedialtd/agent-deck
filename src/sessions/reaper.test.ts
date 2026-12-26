@@ -95,6 +95,21 @@ describe("reapSessions", () => {
 		expect(store.snapshot().counts.total).toBe(0);
 	});
 
+	it("leaves the sessions of other agents to whoever reports them", async () => {
+		const store = storeWith("untracked");
+		// No process, and silent for days: an OpenCode session that waits on a prompt is exactly that.
+		store.report({ id: "ses_1", agent: "opencode", state: "waiting", cwd: "/work/project" });
+
+		const reaped = await reapSessions(store, {
+			lookup: async () => new Map(),
+			now: 48 * HOUR,
+			untrackedTtlMs: 2 * HOUR,
+		});
+
+		expect(reaped.map(({ session }) => session.id)).toEqual(["untracked"]);
+		expect(store.get("ses_1")?.state).toBe("waiting");
+	});
+
 	it("leaves alone a session that changed while processes were being looked up", async () => {
 		const store = storeWith("ended", "restarted");
 		store.setProcess("ended", { pid: 100, startedAt: STARTED });

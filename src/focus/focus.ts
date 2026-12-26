@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 
 import type { Log } from "../server/hook-server";
 import { findTerminalOf, run } from "../sessions/processes";
+import { shortId } from "../sessions/short-id";
 import type { Session } from "../sessions/types";
 
 /** How precisely a session's terminal was brought to the front. */
@@ -211,13 +212,4 @@ async function runningTerminals(): Promise<Set<Terminal>> {
 	}
 
 	return running;
-}
-
-/**
- * Shortens a session id for logging.
- * @param id Session id.
- * @returns The first characters of the id.
- */
-function shortId(id: string): string {
-	return id.slice(0, 8);
 }

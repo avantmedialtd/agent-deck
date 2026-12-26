@@ -1,7 +1,7 @@
 # Agent Deck
 
-A Stream Deck plugin with one key, **Agents**, that shows live how many Claude Code sessions on this Mac are
-running and how many are waiting on you.
+A Stream Deck plugin with one key, **Agents**, that shows live how many Claude Code and OpenCode sessions on this
+Mac are running and how many are waiting on you.
 
 - **RUN** (green): sessions with a turn in progress.
 - **WAIT** (amber): sessions blocked on you: a permission prompt, a question, a plan to approve, or an MCP
@@ -9,10 +9,14 @@ running and how many are waiting on you.
 - The key is dim when there are no sessions at all.
 - **Press** the key to bring the terminal of the session that has waited the longest to the front.
 
-Interactive sessions, headless runs (`claude -p`) and background sessions (`claude --bg`) are all counted the
-same way.
+Interactive sessions, headless runs (`claude -p`, `opencode run`) and background sessions (`claude --bg`) are all
+counted the same way.
 
 ## How it works
+
+The two agents are followed in different ways, and end up in the same store.
+
+### Claude Code
 
 ```
 Claude Code ──hook──▶ curl ──POST──▶ Unix socket (inside the plugin) ──▶ session store ──▶ key image
@@ -28,7 +32,7 @@ Claude Code ──hook──▶ curl ──POST──▶ Unix socket (inside the
 
 Nothing is stored on disk: after a plugin restart the store starts empty and fills up again from incoming events.
 
-### Session states
+#### Session states
 
 | State | Set by |
 | --- | --- |
@@ -42,18 +46,54 @@ when the batch of tool calls it belongs to resolves (`PostToolBatch`), when the 
 you interrupt, or when the turn ends. Prompts are tracked per tool call and per subagent, so a subagent finishing some other tool call
 does not clear a prompt that is still open.
 
-### Sessions that end without saying so
+#### Sessions that end without saying so
 
 A killed process sends no `SessionEnd`. Every hook reports the pid of the Claude Code process that ran it; every
 five seconds the plugin checks those processes and removes the sessions whose process is gone (or whose pid now
 belongs to a different process). A session whose process could not be identified is removed after two hours
 without events instead.
 
+### OpenCode
+
+```
+OpenCode's background service ──event stream──▶ plugin ──▶ session store ──▶ key image
+```
+
+Nothing is installed into OpenCode. OpenCode 2 runs every session in one background service, whichever terminal
+or app the session was started from, and that service offers a stream of events. The plugin listens to it:
+
+1. The service registers where it listens, its process id and the password it asks for in
+   `~/.local/state/opencode/service.json`, a file only you can read. The plugin reads that file, and sends the
+   password only to an address on this Mac, and only while the registered process is alive and is the one
+   listening there (checked with `lsof`): the file outlives a service that dies, and its port is then free for
+   any other program to take.
+2. It asks the stream for twelve event types and no others: sessions being created, moved and deleted, turns
+   starting and ending, and prompts being raised and answered. What the model writes and what tools return is
+   never sent. A prompt's event does name the command or the question, and looking a session up returns its
+   title; the plugin reads the ids and the directory, and neither keeps nor logs the rest.
+3. Each time it connects it first asks which sessions are busy and what they are waiting for, since the stream
+   says nothing about what happened before. While the service is not running the plugin looks for it every five
+   seconds.
+
+| State | Set by |
+| --- | --- |
+| running | `session.execution.started`, until `session.execution.succeeded`, `.failed` or `.interrupted` |
+| waiting | `permission.asked` until `permission.replied`; `form.created` until `form.replied` or `form.cancelled`; in either case until the turn ends at the latest |
+| removed | the turn has ended and no subagent of the session is still at work; `session.deleted`; or the connection to the service was lost |
+
+OpenCode runs a subagent as a session of its own. It is counted as part of the session that started it: that
+session shows as running while a subagent works, and as waiting while a subagent has a prompt open.
+
+An OpenCode session is only listed while it is running or waiting. OpenCode keeps every session forever and does
+not say whether one is open in a terminal, so an idle one cannot be told from one that was finished weeks ago.
+
 ## Requirements
 
 - macOS, Stream Deck 7.1 or later
 - Node.js 24 or later, for building and for the hook scripts
 - Claude Code 2.1.335 or later; older versions do not know the `Interrupt` hook event and warn about it
+- OpenCode 2 with its background service, which is how it runs unless started with `--standalone` or `--server`;
+  tested with 2.6.6. OpenCode 1 is not supported
 
 ## Build and link
 
@@ -71,7 +111,7 @@ Then drag **Agents** from the *Agent Deck* category onto a key.
 
 ## Install the hooks
 
-The key stays at zero until Claude Code is told to report its events.
+OpenCode needs no setup. For Claude Code, the key stays at zero until it is told to report its events.
 
 ```sh
 npm run hooks:diff       # shows the change hooks:install would make, and changes nothing
@@ -130,6 +170,9 @@ The plugin looks for the session that has been waiting the longest:
 The first press makes macOS ask whether *Stream Deck* may control *iTerm*; until that is allowed, only step 3
 works. A background session has no terminal tab of its own, so it is matched by working directory, or not at all.
 
+An OpenCode session has no process of its own, so step 1 does not apply to it: it is found by its working
+directory, which matches a terminal tab that sits in the directory the session was started in.
+
 ## Troubleshooting
 
 - **Logs** are in `uk.avantmedia.agent-deck.sdPlugin/logs/`. Each state change is one line; payloads are never
@@ -138,6 +181,8 @@ works. A background session has no terminal tab of its own, so it is matched by 
   `curl --unix-socket "$HOME/Library/Application Support/uk.avantmedia.agent-deck/hook.sock" http://localhost/uk.avantmedia.agent-deck/state`
 - **The key stays at zero**: check that the hooks are installed (`npm run hooks:diff` reports nothing to do) and
   that the plugin is listening (first line of the log). Hooks do nothing while `disableAllHooks` is set.
+- **OpenCode sessions are missing**: the log says `Watching OpenCode's service at ...` once connected, and
+  otherwise why not, once per reason. `opencode service status` prints the address when the service is running.
 
 ## Known limitations
 
@@ -147,11 +192,18 @@ works. A background session has no terminal tab of its own, so it is matched by 
   relies on `PermissionRequest` instead and uses the notification as a fallback. A prompt known from the
   notification alone is cleared by the next tool call that completes anywhere in the session.
 - WezTerm focusing is implemented but has not been exercised against a running WezTerm.
+- OpenCode sessions started with `--standalone` or `--server` are not seen: they do not run in the background
+  service. Idle OpenCode sessions are not listed, so the key is dim when nothing but idle OpenCode sessions exist.
+- OpenCode's event stream gives no guarantees: if the connection drops, the OpenCode counts fall to zero until
+  the plugin has connected again and asked what is going on, which takes up to five seconds. A connection that
+  hangs without dropping is noticed after 45 seconds of silence; until then the counts are the last ones known.
+  After connecting again, a session counts as waiting from that moment, so the key's press may pick another
+  session than the one that has really waited the longest.
 
 ## Development
 
 ```sh
-npm test             # unit tests: session state machine, reaper, process lookup, settings merge, key image
+npm test             # unit tests: session state machines, reaper, process lookup, settings merge, key image
 npm run typecheck
 npm run images       # regenerates the static images; needs rsvg-convert (brew install librsvg)
 npm run pack         # packages the built plugin as dist/uk.avantmedia.agent-deck.streamDeckPlugin
@@ -163,7 +215,9 @@ Every pull request and every push to `main` is tested, built, validated and pack
 | Path | What it is |
 | --- | --- |
 | `src/sessions/session-store.ts` | The state machine and the subscribable store; knows nothing about Stream Deck |
-| `src/sessions/session-monitor.ts`, `reaper.ts`, `processes.ts` | Feeding events in, and removing dead sessions |
+| `src/sessions/session-monitor.ts`, `reaper.ts`, `processes.ts` | Feeding hook events in, and removing dead sessions |
+| `src/opencode/opencode-monitor.ts`, `service.ts`, `sse.ts` | Listening to OpenCode's service and keeping the store in line with it |
+| `src/opencode/tracker.ts` | What OpenCode's events mean for its sessions; no I/O |
 | `src/server/hook-server.ts` | The HTTP server hooks post to |
 | `src/actions/agents.ts`, `src/render/key-image.ts` | The key action and its image |
 | `src/focus/focus.ts` | Bringing a session's terminal to the front |
@@ -174,4 +228,4 @@ Another action (a dial that lists sessions by project, for example) can share th
 same `SessionStore` instance and call `store.subscribe(listener)`, as `AgentsAction` does.
 
 See [docs/design-notes.md](docs/design-notes.md) for where the documentation and Claude Code's actual behaviour
-differed from the original brief.
+differed from the original brief, and for how OpenCode's service was found to behave.

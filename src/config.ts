@@ -43,3 +43,15 @@ export const REAP_INTERVAL_MS = 5_000;
  * without any hook event, in milliseconds.
  */
 export const UNTRACKED_SESSION_TTL_MS = 2 * 60 * 60 * 1000;
+
+/** Delay before looking for OpenCode's background service again after it could not be reached, in milliseconds. */
+export const OPENCODE_RETRY_MS = 5_000;
+
+/**
+ * How long OpenCode's event stream may stay silent before the connection is taken for dead, in milliseconds. The
+ * service sends a heartbeat every 15 seconds or so; this allows for two of them to go missing.
+ */
+export const OPENCODE_SILENCE_TIMEOUT_MS = 45_000;
+
+/** Time limit of each question the plugin asks OpenCode's service, in milliseconds. */
+export const OPENCODE_REQUEST_TIMEOUT_MS = 5_000;
