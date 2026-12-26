@@ -1,12 +1,13 @@
 import streamDeck from "@elgato/streamdeck";
+import { homedir } from "node:os";
+import { join } from "node:path";
 
 import { AgentsAction } from "./actions/agents";
 import {
-	HOOK_HOST,
 	HOOK_PATH,
-	HOOK_PORT,
 	PID_HEADER,
 	REAP_INTERVAL_MS,
+	SOCKET_HOME_PATH,
 	STATE_PATH,
 	UNTRACKED_SESSION_TTL_MS,
 } from "./config";
@@ -30,8 +31,7 @@ const monitor = new SessionMonitor(store, {
 });
 
 const server = new HookServer({
-	host: HOOK_HOST,
-	port: HOOK_PORT,
+	socketPath: join(homedir(), SOCKET_HOME_PATH),
 	eventPath: HOOK_PATH,
 	statePath: STATE_PATH,
 	pidHeader: PID_HEADER,

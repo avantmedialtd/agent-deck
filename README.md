@@ -15,11 +15,13 @@ same way.
 ## How it works
 
 ```
-Claude Code ──hook──▶ curl ──POST──▶ 127.0.0.1:47800 (inside the plugin) ──▶ session store ──▶ key image
+Claude Code ──hook──▶ curl ──POST──▶ Unix socket (inside the plugin) ──▶ session store ──▶ key image
 ```
 
 1. Claude Code [hooks](https://code.claude.com/docs/en/hooks) run a one-line `curl` command that posts each
-   event's JSON payload to a small HTTP server inside the plugin process, bound to `127.0.0.1` only.
+   event's JSON payload to a small HTTP server inside the plugin process. The server listens on a Unix domain
+   socket, `~/Library/Application Support/uk.avantmedia.claude-agents/hook.sock`, in a directory only you can
+   enter; it has no network port.
 2. The plugin keeps the sessions in memory, keyed by session id: state, working directory, time of the last
    event, and the pid and tty of the Claude Code process.
 3. On every change the key is redrawn as an SVG.
@@ -102,14 +104,18 @@ Each hook is this command, with the event's payload on standard input:
 
 ```sh
 /usr/bin/curl -q --noproxy '*' -s -o /dev/null -m 1 --connect-timeout 0.5 \
+  --unix-socket "$HOME/Library/Application Support/uk.avantmedia.claude-agents/hook.sock" \
   -H 'Content-Type: application/json' -H 'Expect:' -H "x-claude-pid: $PPID" \
-  --data-binary @- http://127.0.0.1:47800/uk.avantmedia.claude-agents/event >/dev/null 2>&1 || true
+  --data-binary @- http://localhost/uk.avantmedia.claude-agents/event >/dev/null 2>&1 || true
 ```
 
-It takes about 20 ms, whether or not the plugin is listening. When Stream Deck is not running the connection is
-refused at once, and the command still exits with 0 and prints nothing, so Claude Code shows no error. It can
-never hold Claude Code up for more than a second. It ignores `~/.curlrc` and proxy settings, so payloads, which
-hold prompts and tool output, are only ever sent to this machine.
+It takes about 20 ms, whether or not the plugin is listening. When Stream Deck is not running the connection
+fails at once, and the command still exits with 0 and prints nothing, so Claude Code shows no error. It can
+never hold Claude Code up for more than a second.
+
+Payloads hold prompts and tool output, so the command can only deliver them to the plugin: the socket's
+directory admits you alone, which keeps other users of the Mac from reading events, posting fake ones, or
+listening in the plugin's place while it is not running; and `~/.curlrc` and proxy settings are ignored.
 
 ## Pressing the key
 
@@ -128,11 +134,10 @@ works. A background session has no terminal tab of its own, so it is matched by 
 
 - **Logs** are in `uk.avantmedia.claude-agents.sdPlugin/logs/`. Each state change is one line; payloads are never
   logged, since they hold prompts and tool input.
-- **Current state**: `curl http://127.0.0.1:47800/uk.avantmedia.claude-agents/state`
+- **Current state**:
+  `curl --unix-socket "$HOME/Library/Application Support/uk.avantmedia.claude-agents/hook.sock" http://localhost/uk.avantmedia.claude-agents/state`
 - **The key stays at zero**: check that the hooks are installed (`npm run hooks:diff` reports nothing to do) and
   that the plugin is listening (first line of the log). Hooks do nothing while `disableAllHooks` is set.
-- **Port 47800 is taken**: change `HOOK_PORT` in `src/config.ts`, rebuild, restart the plugin and run
-  `npm run hooks:install` again; it replaces the old entries.
 
 ## Known limitations
 

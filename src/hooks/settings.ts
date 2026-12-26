@@ -17,11 +17,8 @@ export type Settings = { hooks?: unknown; [key: string]: unknown };
 
 /** Where the plugin's hook server listens, and how hooks recognise it. */
 export type HookTarget = {
-	/** Loopback address of the hook server. */
-	host: string;
-
-	/** Port of the hook server. */
-	port: number;
+	/** Path of the hook server's Unix domain socket, relative to the user's home directory. */
+	socketHomePath: string;
 
 	/** Path that accepts hook events. It identifies our entries, so it must be unique to this plugin. */
 	path: string;
@@ -59,12 +56,12 @@ const EVENTS: [event: string, matcher: string | undefined][] = [
 ];
 
 /**
- * Builds the URL hooks post to.
+ * Builds the URL hooks post to. The request travels over the Unix socket, so the host name is only a label.
  * @param target The hook server.
  * @returns The URL.
  */
 export function hookUrl(target: HookTarget): string {
-	return `http://${target.host}:${target.port}${target.path}`;
+	return `http://localhost${target.path}`;
 }
 
 /**
@@ -77,8 +74,8 @@ export function hookUrl(target: HookTarget): string {
  * - prints nothing (several events add a hook's output to Claude's context) and always exits with 0, so a
  *   missing server goes unnoticed;
  * - gives up after half a second if it cannot connect, and after a second in any case;
- * - ignores `~/.curlrc` and proxy settings, so that payloads, which hold prompts and tool output, can only ever
- *   go to this machine;
+ * - talks to a Unix socket in a directory only the user can enter, and ignores `~/.curlrc` and proxy settings,
+ *   so that payloads, which hold prompts and tool output, can only ever reach the plugin;
  * - passes `$PPID`, the Claude Code process that runs the hook, since the payload carries no pid.
  * @param target The hook server.
  * @returns The shell command.
@@ -87,7 +84,7 @@ export function hookCommand(target: HookTarget): string {
 	return (
 		// -q must come first to take effect.
 		`/usr/bin/curl -q --noproxy '*' -s -o /dev/null -m 1 --connect-timeout 0.5 ` +
-		`-H 'Content-Type: application/json' -H 'Expect:' ` +
+		`--unix-socket "$HOME/${target.socketHomePath}" -H 'Content-Type: application/json' -H 'Expect:' ` +
 		`-H "${target.pidHeader}: $PPID" --data-binary @- ${hookUrl(target)} >/dev/null 2>&1 || true`
 	);
 }
@@ -111,8 +108,9 @@ export function desiredHooks(target: HookTarget): Record<string, MatcherGroup> {
 }
 
 /**
- * Determines whether a hook handler was added by this plugin: a command that mentions a loopback URL with our
- * path, or an HTTP hook that posts to one. The port is not considered, so entries survive a port change.
+ * Determines whether a hook handler was added by this plugin: a command that mentions a local URL with our path,
+ * or an HTTP hook that posts to one. Any local host name and port count, so that entries written by an earlier
+ * version, which posted to a TCP port, are recognised and replaced too.
  * @param handler A hook handler from settings.json.
  * @param target The hook server.
  * @returns `true` when the handler is ours.
@@ -123,7 +121,7 @@ export function isOwnHandler(handler: unknown, target: HookTarget): boolean {
 	}
 
 	const { type, url, command } = handler as HookHandler;
-	const ours = new RegExp(`http://${escapeRegExp(target.host)}:\\d+${escapeRegExp(target.path)}(?![\\w/.-])`);
+	const ours = new RegExp(`http://(?:localhost|127\\.0\\.0\\.1)(?::\\d+)?${escapeRegExp(target.path)}(?![\\w/.-])`);
 	if (type === "http") {
 		return typeof url === "string" && ours.test(url);
 	}

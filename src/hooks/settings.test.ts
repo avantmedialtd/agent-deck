@@ -12,19 +12,31 @@ import {
 } from "./settings";
 
 const target: HookTarget = {
-	host: "127.0.0.1",
-	port: 47800,
+	socketHomePath: "Library/Application Support/uk.avantmedia.claude-agents/hook.sock",
 	path: "/uk.avantmedia.claude-agents/event",
 	pidHeader: "x-claude-pid",
 };
 
-const url = "http://127.0.0.1:47800/uk.avantmedia.claude-agents/event";
+const url = "http://localhost/uk.avantmedia.claude-agents/event";
+
+/** URL an earlier version posted to, over a TCP port. */
+const legacyUrl = "http://127.0.0.1:47800/uk.avantmedia.claude-agents/event";
 
 /** One of our hook handlers, as installed. */
 const own = { type: "command", command: hookCommand(target), timeout: 2 };
 
-/** A hook handler of ours in the HTTP form, which is still recognised so that it can be cleaned up. */
-const ownHttp = { type: "http", url, timeout: 1 };
+/** Hook handlers as earlier versions installed them, which are still recognised so that they get replaced. */
+const legacyCommand = { type: "command", command: `/usr/bin/curl -s --data-binary @- ${legacyUrl} || true`, timeout: 2 };
+const legacyHttp = { type: "http", url: legacyUrl, timeout: 1 };
+
+/** Settings holding an earlier version's hooks next to the user's own. */
+function legacySettings(): Settings {
+	const settings = existingSettings();
+	const hooks = settings.hooks as Record<string, unknown[]>;
+	hooks.Stop.push({ hooks: [legacyCommand] });
+	hooks.SessionEnd = [{ hooks: [legacyHttp] }];
+	return settings;
+}
 
 /** Settings as a user might have them: other settings, and hooks of their own on events we also use. */
 function existingSettings(): Settings {
@@ -110,9 +122,12 @@ describe("hookCommand", () => {
 		expect(command).toMatch(/>\/dev\/null 2>&1 \|\| true$/);
 	});
 
-	it("builds the URL from the target", () => {
-		expect(hookUrl({ ...target, port: 5000 })).toBe("http://127.0.0.1:5000/uk.avantmedia.claude-agents/event");
-		expect(hookCommand({ ...target, port: 5000 })).toContain("http://127.0.0.1:5000/uk.avantmedia.claude-agents/event ");
+	it("talks to the plugin's socket in the user's home directory, not to a port", () => {
+		expect(command).toContain(
+			` --unix-socket "$HOME/Library/Application Support/uk.avantmedia.claude-agents/hook.sock" `,
+		);
+		expect(hookUrl(target)).toBe(url);
+		expect(command).not.toMatch(/127\.0\.0\.1|:\d{2,5}\//);
 	});
 });
 
@@ -153,19 +168,19 @@ describe("mergeHooks", () => {
 		expect(handlers(once).filter(([, handler]) => isOwnHandler(handler, target))).toHaveLength(15);
 	});
 
-	it("replaces entries of an earlier install instead of adding to them", () => {
-		const old = mergeHooks(existingSettings(), { ...target, port: 5000 });
-		const merged = mergeHooks(old, target);
+	it("replaces entries of an earlier version instead of adding to them", () => {
+		const merged = mergeHooks(legacySettings(), target);
 
-		const own = handlers(merged).filter(([, handler]) => isOwnHandler(handler, target));
-		expect(own).toHaveLength(15);
-		expect(JSON.stringify(merged)).not.toContain(":5000/");
+		const ours = handlers(merged).filter(([, handler]) => isOwnHandler(handler, target));
+		expect(ours).toHaveLength(15);
+		expect(JSON.stringify(merged)).not.toContain("127.0.0.1:47800");
 		expect(mergeHooks(merged, target)).toBe(merged);
+		expect(unmergeHooks(merged, target)).toEqual(existingSettings());
 	});
 
 	it("removes entries for events that are no longer hooked, and entries in an older form", () => {
 		const stale: Settings = {
-			hooks: { PreCompact: [{ hooks: [own] }], Stop: [{ hooks: [ownHttp] }] },
+			hooks: { PreCompact: [{ hooks: [own] }], Stop: [{ hooks: [legacyHttp] }] },
 		};
 		const merged = mergeHooks(stale, target);
 		expect(merged.hooks).not.toHaveProperty("PreCompact");
@@ -221,16 +236,16 @@ describe("unmergeHooks", () => {
 		});
 	});
 
-	it("removes entries installed for another port", () => {
-		const merged = mergeHooks(existingSettings(), { ...target, port: 5000 });
-		expect(unmergeHooks(merged, target)).toEqual(existingSettings());
+	it("removes entries installed by an earlier version", () => {
+		expect(unmergeHooks(legacySettings(), target)).toEqual(existingSettings());
 	});
 });
 
 describe("isOwnHandler", () => {
-	it("recognises our command hooks, and HTTP hooks that post to our URL", () => {
+	it("recognises our command hooks, and those of earlier versions", () => {
 		expect(isOwnHandler(own, target)).toBe(true);
-		expect(isOwnHandler(ownHttp, target)).toBe(true);
+		expect(isOwnHandler(legacyCommand, target)).toBe(true);
+		expect(isOwnHandler(legacyHttp, target)).toBe(true);
 		expect(isOwnHandler({ type: "command", command: `curl -s ${url} || true` }, target)).toBe(true);
 	});
 
