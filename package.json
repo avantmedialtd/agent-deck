@@ -1,0 +1,41 @@
+{
+	"name": "claude-agents-streamdeck",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Stream Deck key that shows how many Claude Code sessions are running and how many are waiting on you.",
+	"license": "MIT",
+	"type": "module",
+	"engines": {
+		"node": ">=24"
+	},
+	"scripts": {
+		"build": "rollup -c",
+		"watch": "rollup -c -w --watch.onEnd=\"streamdeck restart uk.avantmedia.claude-agents\"",
+		"test": "vitest run",
+		"typecheck": "tsc --noEmit && tsc -p tsconfig.scripts.json",
+		"validate": "streamdeck validate uk.avantmedia.claude-agents.sdPlugin",
+		"link": "streamdeck link uk.avantmedia.claude-agents.sdPlugin",
+		"unlink": "streamdeck unlink uk.avantmedia.claude-agents",
+		"restart": "streamdeck restart uk.avantmedia.claude-agents",
+		"hooks:install": "node scripts/hooks.ts install",
+		"hooks:uninstall": "node scripts/hooks.ts uninstall",
+		"hooks:diff": "node scripts/hooks.ts install --dry-run",
+		"images": "node scripts/render-images.ts"
+	},
+	"devDependencies": {
+		"@elgato/cli": "^1.10.8",
+		"@rollup/plugin-commonjs": "^29.0.2",
+		"@rollup/plugin-node-resolve": "^15.2.2",
+		"@rollup/plugin-terser": "^1.0.0",
+		"@rollup/plugin-typescript": "^12.1.0",
+		"@tsconfig/node24": "^24.0.6",
+		"@types/node": "~24.1.0",
+		"rollup": "^4.0.2",
+		"tslib": "^2.6.2",
+		"typescript": "^5.2.2",
+		"vitest": "^5.1.2"
+	},
+	"dependencies": {
+		"@elgato/streamdeck": "^3.0.5"
+	}
+}

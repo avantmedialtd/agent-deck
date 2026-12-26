@@ -1,0 +1,516 @@
+import { createHash } from "node:crypto";
+
+import type {
+	HookEvent,
+	Session,
+	SessionCounts,
+	SessionProcess,
+	SessionSnapshot,
+	SessionState,
+} from "./types";
+
+/** Function invoked with a fresh snapshot each time the store changes. */
+export type SessionListener = (snapshot: SessionSnapshot) => void;
+
+/** Options of {@link SessionStore}. */
+export type SessionStoreOptions = {
+	/** Clock, in epoch milliseconds; replaceable for tests. */
+	now?: () => number;
+
+	/** Invoked when a subscriber throws, so that one faulty subscriber cannot break the others. */
+	onListenerError?: (error: unknown) => void;
+};
+
+/** Agent key of a session's main conversation; subagents use their `agent_id`. */
+const MAIN = "";
+
+/** Tools that always block on the user, and for which no reliable `PermissionRequest` is documented. */
+const INTERACTIVE_TOOLS = new Set(["AskUserQuestion", "ExitPlanMode"]);
+
+/** Notification types that mean Claude is blocked on the user. */
+const BLOCKING_NOTIFICATIONS = new Set(["permission_prompt", "elicitation_dialog", "elicitation_url_dialog"]);
+
+/** Notification types that mean an MCP elicitation has been answered. */
+const ELICITATION_DONE_NOTIFICATIONS = new Set(["elicitation_complete", "elicitation_response"]);
+
+/** Something a session is blocked on. A session is `waiting` for as long as it has at least one. */
+type Blocker = {
+	/** Conversation that is blocked: {@link MAIN} or a subagent id. */
+	agent: string;
+
+	/**
+	 * What kind of prompt this is.
+	 * - `tool`: a tool call awaiting a decision; resolved by that tool call completing.
+	 * - `elicitation`: an MCP server asking for input; resolved by `ElicitationResult`.
+	 * - `notification`: reported by a notification only, so nothing identifies what resolves it; any sign of
+	 *   progress clears it.
+	 */
+	kind: "tool" | "elicitation" | "notification";
+
+	/** Tool name, for `tool` blockers. */
+	tool?: string;
+};
+
+/**
+ * How long events for a session that has just ended are ignored, in milliseconds. The last events of a session
+ * can arrive after its `SessionEnd`, and must not bring it back.
+ */
+const ENDED_GRACE_MS = 10_000;
+
+/** Mutable state of one session. */
+type Entry = {
+	id: string;
+	cwd: string;
+	firstSeenAt: number;
+	lastEventAt: number;
+	stateSince: number;
+	state: SessionState;
+	/** Whether a turn of the main conversation is in progress. */
+	turnActive: boolean;
+	/** Open blockers by key, in the order they were raised. */
+	blockers: Map<string, Blocker>;
+	process?: SessionProcess;
+};
+
+/**
+ * In-memory record of the Claude Code sessions on this machine, driven by hook events.
+ *
+ * The store is the single source of truth for every action: feed it events with {@link SessionStore.apply} and
+ * read it with {@link SessionStore.snapshot} or {@link SessionStore.subscribe}. It knows nothing about Stream Deck,
+ * so further actions (a dial that lists sessions, for example) can subscribe to the same instance.
+ *
+ * A session's state is derived from two facts: whether a turn is in progress, and which prompts are currently
+ * open. Prompts are tracked individually because a session can run several conversations at once (subagents),
+ * and one of them finishing a tool call says nothing about a prompt another one is blocked on.
+ */
+export class SessionStore {
+	readonly #entries = new Map<string, Entry>();
+
+	/** When each recently ended session ended, by id. */
+	readonly #ended = new Map<string, number>();
+	readonly #listeners = new Set<SessionListener>();
+	readonly #now: () => number;
+	readonly #onListenerError: (error: unknown) => void;
+
+	constructor(options: SessionStoreOptions = {}) {
+		this.#now = options.now ?? Date.now;
+		this.#onListenerError = options.onListenerError ?? (() => {});
+	}
+
+	/**
+	 * Applies a hook event.
+	 * @param event Payload received from Claude Code.
+	 * @returns The session's state after the event, or `undefined` when the event was ignored or ended the session.
+	 */
+	apply(event: HookEvent): SessionState | undefined {
+		const id = event?.session_id;
+		const name = event?.hook_event_name;
+		if (typeof id !== "string" || id === "" || typeof name !== "string") {
+			return undefined;
+		}
+
+		const now = this.#now();
+		if (name === "SessionEnd") {
+			this.#forgetOldEndings(now);
+			this.#ended.set(id, now);
+			this.remove(id);
+			return undefined;
+		}
+
+		// Only a new start brings an ended session back (resuming it, for example); stragglers do not.
+		if (name === "SessionStart") {
+			this.#ended.delete(id);
+		} else if (now - (this.#ended.get(id) ?? Number.NEGATIVE_INFINITY) < ENDED_GRACE_MS) {
+			return undefined;
+		}
+
+		const agent = typeof event.agent_id === "string" ? event.agent_id : MAIN;
+		const isMain = agent === MAIN;
+
+		let entry = this.#entries.get(id);
+		const created = entry === undefined;
+		if (entry === undefined) {
+			entry = {
+				id,
+				cwd: "",
+				firstSeenAt: now,
+				lastEventAt: now,
+				stateSince: now,
+				state: "idle",
+				turnActive: false,
+				blockers: new Map(),
+			};
+			this.#entries.set(id, entry);
+		}
+
+		entry.lastEventAt = now;
+		let changed = created;
+
+		// A subagent can work in another directory (a worktree, for example); the session's own is the main one.
+		if (isMain && typeof event.cwd === "string" && event.cwd !== "" && event.cwd !== entry.cwd) {
+			entry.cwd = event.cwd;
+			changed = true;
+		}
+
+		switch (name) {
+			case "SessionStart":
+				// Compaction restarts the session mid-turn; it says nothing about whether the turn is over.
+				if (event.source !== "compact") {
+					entry.turnActive = false;
+					entry.blockers.clear();
+				}
+				break;
+
+			case "UserPromptSubmit":
+				entry.turnActive = true;
+				this.#clearBlockers(entry, MAIN);
+				break;
+
+			case "Stop":
+			case "StopFailure":
+				// Documented for the main conversation only; inside a subagent it would say nothing about the turn.
+				if (isMain) {
+					entry.turnActive = false;
+				}
+				this.#clearBlockers(entry, agent);
+				break;
+
+			case "Interrupt":
+				// The user stepped in, so no prompt is left open, in whichever conversation it was. Forgetting a
+				// prompt by mistake corrects itself at the next event; keeping one by mistake never would.
+				entry.turnActive = false;
+				entry.blockers.clear();
+				break;
+
+			case "Notification":
+				this.#applyNotification(entry, event.notification_type);
+				break;
+
+			case "PreToolUse":
+				if (isMain) {
+					entry.turnActive = true;
+				}
+				if (typeof event.tool_name === "string" && INTERACTIVE_TOOLS.has(event.tool_name)) {
+					this.#block(entry, toolKey(agent, event), { agent, kind: "tool", tool: event.tool_name });
+				}
+				break;
+
+			case "PermissionRequest":
+				if (isMain) {
+					entry.turnActive = true;
+				}
+				this.#block(entry, toolKey(agent, event), { agent, kind: "tool", tool: event.tool_name });
+				break;
+
+			case "PostToolUse":
+			case "PostToolUseFailure":
+			case "PermissionDenied":
+				// A tool call that was cut short by an interrupt does not mean the turn goes on.
+				if (isMain && event.is_interrupt !== true) {
+					entry.turnActive = true;
+				}
+				this.#resolveTool(entry, agent, event);
+				this.#clearKind(entry, "notification");
+				break;
+
+			case "PostToolBatch":
+				// Every tool call of the batch has been decided, so this conversation has no prompt open.
+				this.#clearBlockers(entry, agent);
+				this.#clearKind(entry, "notification");
+				break;
+
+			case "SubagentStop":
+				if (!isMain) {
+					this.#clearBlockers(entry, agent);
+				}
+				break;
+
+			case "Elicitation":
+				this.#block(entry, elicitationKey(agent, event), { agent, kind: "elicitation" });
+				break;
+
+			case "ElicitationResult":
+				if (!entry.blockers.delete(elicitationKey(agent, event))) {
+					this.#clearKind(entry, "elicitation", agent);
+				}
+				this.#clearKind(entry, "notification");
+				break;
+
+			default:
+				// Any other event only proves that the session is alive.
+				break;
+		}
+
+		if (this.#deriveState(entry, now)) {
+			changed = true;
+		}
+
+		if (changed) {
+			this.#emit();
+		}
+
+		return entry.state;
+	}
+
+	/**
+	 * Records the process that owns a session. Does not notify subscribers: it is not a visible change.
+	 * @param id Session id.
+	 * @param process The owning process.
+	 */
+	setProcess(id: string, process: SessionProcess): void {
+		const entry = this.#entries.get(id);
+		if (entry) {
+			entry.process = process;
+		}
+	}
+
+	/**
+	 * Removes a session, for example because it ended or its process is gone.
+	 * @param id Session id.
+	 * @returns `true` when the session existed.
+	 */
+	remove(id: string): boolean {
+		const removed = this.#entries.delete(id);
+		if (removed) {
+			this.#emit();
+		}
+
+		return removed;
+	}
+
+	/**
+	 * Gets a session.
+	 * @param id Session id.
+	 * @returns The session, or `undefined` when unknown.
+	 */
+	get(id: string): Session | undefined {
+		const entry = this.#entries.get(id);
+		return entry ? toSession(entry) : undefined;
+	}
+
+	/**
+	 * Gets every session and the counts by state.
+	 * @returns An immutable snapshot; later changes to the store do not affect it.
+	 */
+	snapshot(): SessionSnapshot {
+		const sessions = [...this.#entries.values()].map(toSession);
+		const counts: SessionCounts = { running: 0, waiting: 0, idle: 0, total: sessions.length };
+		for (const session of sessions) {
+			counts[session.state]++;
+		}
+
+		return { sessions, counts };
+	}
+
+	/**
+	 * Gets the session that has been waiting on the user for the longest.
+	 * @returns The session, or `undefined` when none is waiting.
+	 */
+	longestWaiting(): Session | undefined {
+		let oldest: Entry | undefined;
+		for (const entry of this.#entries.values()) {
+			if (entry.state === "waiting" && (oldest === undefined || entry.stateSince < oldest.stateSince)) {
+				oldest = entry;
+			}
+		}
+
+		return oldest ? toSession(oldest) : undefined;
+	}
+
+	/**
+	 * Subscribes to changes: a session appearing or disappearing, or its state or working directory changing.
+	 * @param listener Function invoked with a fresh snapshot after each change.
+	 * @returns Function that removes the subscription.
+	 */
+	subscribe(listener: SessionListener): () => void {
+		this.#listeners.add(listener);
+		return () => {
+			this.#listeners.delete(listener);
+		};
+	}
+
+	/**
+	 * Applies a `Notification` event.
+	 * @param entry Session.
+	 * @param type Value of `notification_type`.
+	 */
+	#applyNotification(entry: Entry, type: string | undefined): void {
+		if (type === undefined) {
+			return;
+		}
+
+		if (BLOCKING_NOTIFICATIONS.has(type)) {
+			// The notification trails the prompt by several seconds. When the prompt is already tracked it adds
+			// nothing; otherwise it is the only evidence there is, and nothing identifies what will answer it.
+			if (entry.blockers.size === 0) {
+				this.#block(entry, "notification", { agent: MAIN, kind: "notification" });
+			}
+		} else if (type === "idle_prompt") {
+			// Claude finished responding a while ago and nothing was typed since: the turn is over.
+			entry.turnActive = false;
+			this.#clearBlockers(entry, MAIN);
+		} else if (ELICITATION_DONE_NOTIFICATIONS.has(type)) {
+			this.#clearKind(entry, "elicitation");
+			this.#clearKind(entry, "notification");
+		}
+	}
+
+	/**
+	 * Records a blocker; an identical one that is already open keeps its place.
+	 * @param entry Session.
+	 * @param key Key identifying the blocker.
+	 * @param blocker The blocker.
+	 */
+	#block(entry: Entry, key: string, blocker: Blocker): void {
+		if (!entry.blockers.has(key)) {
+			entry.blockers.set(key, blocker);
+		}
+	}
+
+	/**
+	 * Removes the blocker of a tool call that has completed, failed or been denied.
+	 *
+	 * Only the very same call is matched. When the input was edited before the call ran (by the user or by a hook)
+	 * nothing matches, and the blocker stays until `PostToolBatch` clears it moments later; guessing by tool name
+	 * instead would clear the prompt of another call of the same tool that is still open.
+	 * @param entry Session.
+	 * @param agent Conversation the tool call belongs to.
+	 * @param event The tool event.
+	 */
+	#resolveTool(entry: Entry, agent: string, event: HookEvent): void {
+		entry.blockers.delete(toolKey(agent, event));
+	}
+
+	/**
+	 * Removes every blocker of a conversation. Blockers reported by notification only belong to no conversation in
+	 * particular and are treated as the main one's.
+	 * @param entry Session.
+	 * @param agent Conversation whose blockers to remove.
+	 */
+	#clearBlockers(entry: Entry, agent: string): void {
+		for (const [key, blocker] of entry.blockers) {
+			if (blocker.agent === agent) {
+				entry.blockers.delete(key);
+			}
+		}
+	}
+
+	/**
+	 * Removes every blocker of a kind.
+	 * @param entry Session.
+	 * @param kind Kind of blocker to remove.
+	 * @param agent When given, only blockers of this conversation are removed.
+	 */
+	#clearKind(entry: Entry, kind: Blocker["kind"], agent?: string): void {
+		for (const [key, blocker] of entry.blockers) {
+			if (blocker.kind === kind && (agent === undefined || blocker.agent === agent)) {
+				entry.blockers.delete(key);
+			}
+		}
+	}
+
+	/**
+	 * Recomputes a session's state from its turn and blockers.
+	 * @param entry Session.
+	 * @param now Current time.
+	 * @returns `true` when the state changed.
+	 */
+	#deriveState(entry: Entry, now: number): boolean {
+		const state: SessionState = entry.blockers.size > 0 ? "waiting" : entry.turnActive ? "running" : "idle";
+		if (state === entry.state) {
+			return false;
+		}
+
+		entry.state = state;
+		entry.stateSince = now;
+		return true;
+	}
+
+	/**
+	 * Forgets the sessions that ended long enough ago for their stragglers to have arrived.
+	 * @param now Current time.
+	 */
+	#forgetOldEndings(now: number): void {
+		for (const [id, endedAt] of this.#ended) {
+			if (now - endedAt >= ENDED_GRACE_MS) {
+				this.#ended.delete(id);
+			}
+		}
+	}
+
+	/** Notifies every subscriber with a fresh snapshot. */
+	#emit(): void {
+		if (this.#listeners.size === 0) {
+			return;
+		}
+
+		const snapshot = this.snapshot();
+		for (const listener of [...this.#listeners]) {
+			try {
+				listener(snapshot);
+			} catch (error) {
+				this.#onListenerError(error);
+			}
+		}
+	}
+}
+
+/**
+ * Builds the key of a tool call's blocker. `PermissionRequest` carries no tool-use id, so a call is identified by
+ * its conversation, tool and input.
+ * @param agent Conversation the tool call belongs to.
+ * @param event The tool event.
+ * @returns The key.
+ */
+function toolKey(agent: string, event: HookEvent): string {
+	const digest = createHash("sha1").update(stableStringify(event.tool_input)).digest("hex");
+	return `tool|${agent}|${event.tool_name ?? ""}|${digest}`;
+}
+
+/**
+ * Builds the key of an MCP elicitation's blocker.
+ * @param agent Conversation the elicitation belongs to.
+ * @param event The elicitation event.
+ * @returns The key.
+ */
+function elicitationKey(agent: string, event: HookEvent): string {
+	return `elicitation|${agent}|${event.mcp_server_name ?? ""}|${event.elicitation_id ?? ""}`;
+}
+
+/**
+ * Serialises a JSON value with object keys in sorted order, so that equal values give equal strings.
+ * @param value Value to serialise.
+ * @returns The serialised value.
+ */
+function stableStringify(value: unknown): string {
+	if (Array.isArray(value)) {
+		return `[${value.map(stableStringify).join(",")}]`;
+	}
+
+	if (value !== null && typeof value === "object") {
+		const record = value as Record<string, unknown>;
+		const members = Object.keys(record)
+			.sort()
+			.map((key) => `${JSON.stringify(key)}:${stableStringify(record[key])}`);
+		return `{${members.join(",")}}`;
+	}
+
+	return JSON.stringify(value) ?? "null";
+}
+
+/**
+ * Copies the public part of an entry.
+ * @param entry Session.
+ * @returns Read-only view of the session.
+ */
+function toSession(entry: Entry): Session {
+	return {
+		id: entry.id,
+		state: entry.state,
+		cwd: entry.cwd,
+		firstSeenAt: entry.firstSeenAt,
+		lastEventAt: entry.lastEventAt,
+		stateSince: entry.stateSince,
+		process: entry.process ? { ...entry.process } : undefined,
+	};
+}
