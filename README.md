@@ -1,10 +1,12 @@
 # Agent Deck
 
-A Stream Deck plugin with three keys:
+A Stream Deck plugin with four keys:
 
 - **Agents** shows live how many Claude Code and OpenCode sessions on this Mac are running, how many are
   waiting on you, and how many have answered while you were not looking.
 - **Claude Usage** and **ChatGPT Usage** show how much of your 5-hour and weekly usage limits is spent.
+- **SpecForge** shows how many changes [SpecForge](https://github.com/avantmedialtd/specforge) follows are in
+  flight, and how many pull requests are waiting on you.
 
 ## The Agents key
 
@@ -36,6 +38,23 @@ applies to a single model, named after the model.
 
 The Claude key is for the account Claude Code is signed in with, and the ChatGPT key for the one the Codex CLI is
 signed in with. See [Usage](#usage) for where the numbers come from.
+
+## The SpecForge key
+
+- **SPEC** (indigo): the changes in flight across the workspaces SpecForge tracks, the number on its icon in the
+  menu bar. A change that is open in several worktrees counts once, and a workspace you disabled in SpecForge
+  counts for nothing.
+- **PR** (amber): the pull requests waiting on you, the rows of the *Waiting on you* card on SpecForge's Dashboard:
+  those that await your review, and of your own those on which changes were requested or whose checks fail. While
+  there are none the column is left out and SPEC takes the whole key.
+- The key is dim when nothing is in flight and nothing is waiting.
+- **OFFLINE** means SpecForge's server cannot be reached; **WEB UI off in Settings** that SpecForge is set not to
+  serve it, which is how it comes: see [SpecForge](#specforge). A dash in place of the number means that the
+  server has not answered yet, which lasts a moment as the key comes into view.
+- **Press** the key to bring SpecForge to the front.
+
+Unlike the Agents key, this one does not turn amber as a whole: a pull request waits for days where a prompt waits
+for minutes, and a key that is always lit says nothing.
 
 ## How it works
 
@@ -161,6 +180,36 @@ with the credentials those tools keep on this Mac:
   when it does not say, and an hour at most. Meanwhile the key shows the last reading, dimmed. Pressing the key
   reads no more often than every half minute.
 
+### SpecForge
+
+```
+SpecForge's local server ──event stream──▶ plugin ──asks for the numbers──▶ key image
+```
+
+Nothing is installed into SpecForge, and none of its files are read but one. SpecForge serves its own web UI from
+a local server, and that server answers the plugin the way it answers the web UI:
+
+1. The port is read from SpecForge's settings,
+   `~/Library/Application Support/com.avantmedia.specforge/settings.json`, and is 4317 unless you changed it.
+   Requests go to `127.0.0.1` and nowhere else. The server asks for no password and the plugin sends none, nor
+   anything about you or your sessions.
+2. The plugin opens the server's stream of events, and each time something happens there, whatever it is, asks
+   three questions: how many changes are in flight (`get_active_count`), and what the GitHub and the BitBucket
+   pull requests are (`get_github_pull_requests`, `get_bitbucket_pull_requests`). Those are the lists SpecForge
+   already holds; asking for them sends nothing to either provider. A burst of events leads to one reading, at
+   most one a second, and the numbers are read once a minute anyway.
+3. The lists come with titles, authors and branch names. The plugin counts rows, and neither keeps nor logs
+   anything else.
+
+- **Only while the key is on the deck.** Putting the SpecForge key on a visible page is what turns the watching
+  on: without one, SpecForge's settings are not read and nothing is asked.
+- **Nothing is changed.** Of the server's commands, only these three are ever asked for, and all three only read.
+- **When the connection is lost the key says OFFLINE** rather than show numbers that may no longer be true, and
+  the plugin looks for the server again every five seconds.
+
+Pull requests are only counted for a provider that SpecForge follows: GitHub and BitBucket tracking are both off
+in SpecForge until you switch them on there.
+
 ## Requirements
 
 - macOS, Stream Deck 7.1 or later
@@ -170,6 +219,9 @@ with the credentials those tools keep on this Mac:
   tested with 2.6.6. OpenCode 1 is not supported
 - For the usage keys: Claude Code signed in with a Claude subscription, and the Codex CLI signed in with ChatGPT.
   Neither key works with an API key
+- For the SpecForge key: SpecForge with its local server running, which is either the desktop app with
+  *Settings › Web access › Serve the web UI in a browser* switched on (and restarted since), or `specforge-serve`.
+  Tested with a build of SpecForge from after 0.30.1
 
 ## Build and link
 
@@ -180,15 +232,17 @@ npm run validate     # streamdeck validate
 npm run link         # streamdeck link: installs the plugin into Stream Deck as a symlink to this folder
 ```
 
-Then drag **Agents**, **Claude Usage** or **ChatGPT Usage** from the *Agent Deck* category onto a key.
+Then drag **Agents**, **Claude Usage**, **ChatGPT Usage** or **SpecForge** from the *Agent Deck* category onto a
+key.
 
 `npm run watch` rebuilds on change and restarts the plugin, without type-checking and with source maps;
 `npm run restart` restarts it; `npm run unlink` removes it from Stream Deck.
 
 ## Install the hooks
 
-OpenCode and the usage keys need no setup. For Claude Code, the Agents key stays at zero until it is told to
-report its events.
+OpenCode and the usage keys need no setup, and SpecForge only that it serves its web UI (see
+[Requirements](#requirements)). For Claude Code, the Agents key stays at zero until it is told to report its
+events.
 
 ```sh
 npm run hooks:diff       # shows the change hooks:install would make, and changes nothing
@@ -260,6 +314,16 @@ or in a terminal. The desktop app shows every session, so while it is running th
 if you were working on it in a terminal. While it is not running, step 1 does not apply: the session is found by
 its working directory, which matches a terminal tab that sits in the directory the session was started in.
 
+### Pressing the SpecForge key
+
+SpecForge takes no link that leads to a change or a pull request, so the press goes to whatever it was showing:
+
+- while a **desktop app** is what serves, that app is brought to the front, and a window that was closed to the
+  menu bar comes back. Which app that is, is looked up as you press: the one listening on the port at `127.0.0.1`,
+  not another that listens on the same port on every address;
+- while the server is **`specforge-serve`**, the web UI is opened in your browser;
+- while no server can be reached, the installed app is brought to the front, or started.
+
 ## Troubleshooting
 
 - **Logs** are in `uk.avantmedia.agent-deck.sdPlugin/logs/`. Each state change is one line; payloads are never
@@ -280,6 +344,16 @@ its working directory, which matches a terminal tab that sits in the directory t
 - **A usage key says NO DATA or is dimmed**: the log has one line per change of outcome: `rateLimited`,
   `transient` (no answer, an answer that was not about usage, or a Keychain that did not answer within half a
   minute), or `unavailable` (an answer without the windows the key looks for).
+
+- **The SpecForge key says WEB UI off in Settings**: switch on *Settings › Web access › Serve the web UI in a
+  browser* in SpecForge and restart it; the setting only counts when the app starts.
+- **The SpecForge key says OFFLINE**: the log says why, once per reason: `Not watching SpecForge: it is not
+  running`, or `another program answers at its address` (4317 is also where an OpenTelemetry collector listens;
+  give SpecForge another port in its settings), or which of its answers could not be read. `curl -X POST -H 'Content-Type: application/json' -d
+  '{"command":"get_active_count"}' http://127.0.0.1:4317/api/invoke` prints the number of changes when the server
+  is there.
+- **The PR column never shows**: SpecForge follows pull requests only for the providers switched on under
+  *Settings › Integrations*.
 
 ## Known limitations
 
@@ -329,10 +403,24 @@ its working directory, which matches a terminal tab that sits in the directory t
   Claude Code names the item after the path.
 - A key has room for four rows; further model limits are left out.
 
+- The SpecForge key needs SpecForge's local server, which the desktop app does not run unless told to. Without it
+  SpecForge offers nothing to ask: its numbers are worked out in the running app, not kept in a file.
+- The server is looked for on the port in SpecForge's settings. A `specforge-serve` started on another one, with
+  `--port` or `SPECFORGE_WEB_PORT`, is not found; nor is one bound to another address than `127.0.0.1`.
+- The server's commands and events are SpecForge's own interface to its web UI, not one it promises to others, and
+  may change. A server that no longer says how many changes are in flight shows as **OFFLINE**.
+- The count of pull requests is as fresh as SpecForge's last look at the provider, and leaves out what SpecForge
+  leaves out: repositories you hid there, and drafts where you hid those.
+- A development build of the SpecForge app is not an application, so a press opens its web UI in the browser
+  instead of bringing its window forward.
+- The SpecForge key has not been seen on a deck yet. Its monitor was run against a running SpecForge and its image
+  was rendered, both outside Stream Deck; the press was only followed as far as finding out what serves, against a
+  development build.
+
 ## Development
 
 ```sh
-npm test             # unit tests: session state machines, reaper, viewers, process lookup, settings merge, usage, key images
+npm test             # unit tests: session state machines, reaper, viewers, process lookup, settings merge, usage, SpecForge, key images
 npm run typecheck
 npm run images       # regenerates the static images; needs rsvg-convert (brew install librsvg)
 npm run pack         # packages the built plugin as dist/uk.avantmedia.agent-deck.streamDeckPlugin
@@ -353,6 +441,10 @@ Every pull request and every push to `main` is tested, built, validated and pack
 | `src/usage/claude.ts`, `chatgpt.ts`, `http.ts` | Finding each provider's credentials, asking its usage endpoint, and reading the answer |
 | `src/usage/usage-monitor.ts` | Reading a provider's usage at intervals while a key is visible; knows nothing about Stream Deck |
 | `src/actions/usage.ts`, `src/render/usage-image.ts` | The usage key actions and their image |
+| `src/specforge/specforge-monitor.ts`, `service.ts` | Listening to SpecForge's server and reading its numbers while a key is visible; knows nothing about Stream Deck |
+| `src/specforge/waiting.ts` | Which pull requests wait on you, counted as SpecForge's Dashboard lists them; no I/O |
+| `src/specforge/open.ts` | Bringing SpecForge to the front, in its app or in the browser |
+| `src/actions/specforge.ts`, `src/render/specforge-image.ts` | The SpecForge key action and its image |
 | `src/actions/key-painter.ts` | Sending an image to the keys that do not show it yet |
 | `src/focus/focus.ts` | Bringing a session to the front, in a desktop app or in its terminal |
 | `src/hooks/settings.ts`, `scripts/hooks.ts` | Merging the hooks into settings.json, and the script around it |
@@ -362,4 +454,4 @@ Another action (a dial that lists sessions by project, for example) can share th
 same `SessionStore` instance and call `store.subscribe(listener)`, as `AgentsAction` does.
 
 See [docs/design-notes.md](docs/design-notes.md) for where the documentation and Claude Code's actual behaviour
-differed from the original brief, and for how OpenCode's service was found to behave.
+differed from the original brief, and for how OpenCode's service and SpecForge's server were found to behave.
