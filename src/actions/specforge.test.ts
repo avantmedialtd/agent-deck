@@ -40,10 +40,6 @@ function fakeMonitor(port?: number): { monitor: SpecForgeMonitor; calls: string[
 		},
 		start: () => void calls.push("start"),
 		stop: () => void calls.push("stop"),
-		look: () => {
-			calls.push("look");
-			return () => void calls.push("seen");
-		},
 	};
 	return { monitor: monitor as unknown as SpecForgeMonitor, calls, notify: () => listeners.forEach((listener) => listener()) };
 }
@@ -257,56 +253,22 @@ describe("the SpecForge actions together", () => {
 	});
 });
 
-describe("taking the updated pull requests for seen", () => {
-	it.each<[OpenResult]>([["app"], ["browser"]])("happens at a press of the Updated PRs key that opened SpecForge (%s)", async (result) => {
-		const shared = share({ port: 4317, open: async () => result });
-		await new UpdatedPullRequestsAction(shared).onKeyDown(press().event);
-		expect(shared.calls).toEqual(["look", "seen"]);
-	});
-
-	it("looks as the key is pressed, and sees only once SpecForge has been opened", async () => {
-		const order: string[] = [];
+describe("a press of the Updated PRs key", () => {
+	it("only goes to SpecForge: reading a pull request there is what takes it off the count", async () => {
+		const opened: (number | undefined)[] = [];
 		const shared = share({
 			port: 4317,
-			open: async () => {
-				order.push("opening");
-				await pause();
-				order.push("opened");
+			open: async (port) => {
+				opened.push(port);
 				return "app";
 			},
 		});
-		shared.monitor.look = () => {
-			order.push("looked");
-			return () => void order.push("seen");
-		};
+		const { event, shown } = press();
+		await new UpdatedPullRequestsAction(shared).onKeyDown(event);
 
-		await new UpdatedPullRequestsAction(shared).onKeyDown(press().event);
-		expect(order).toEqual(["looked", "opening", "opened", "seen"]);
-	});
-
-	it("does not happen when nothing could be opened: nothing was shown", async () => {
-		const shared = share();
-		await new UpdatedPullRequestsAction(shared).onKeyDown(press().event);
-		expect(shared.calls).toEqual(["look"]);
-	});
-
-	it("does not happen when opening fails outright", async () => {
-		const shared = share({
-			open: async () => {
-				throw new Error("no such command");
-			},
-		});
-		await new UpdatedPullRequestsAction(shared).onKeyDown(press().event);
-		expect(shared.calls).toEqual(["look"]);
-	});
-
-	it.each([
-		["SpecForge", SpecForgeAction],
-		["Active Specs", ActiveSpecsAction],
-		["Open PRs", OpenPullRequestsAction],
-	] as const)("does not happen at a press of the %s key, which does not count them", async (_, Action) => {
-		const shared = share({ port: 4317, open: async () => "app" });
-		await new Action(shared).onKeyDown(press().event);
+		expect(opened).toEqual([4317]);
+		expect(shown).toEqual([]);
+		// Nothing is asked of the monitor but where the server is.
 		expect(shared.calls).toEqual([]);
 	});
 });

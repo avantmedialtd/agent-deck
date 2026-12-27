@@ -348,22 +348,38 @@ in both, so rows are told apart by provider, repository and number, the way Spec
 `pullRequestAddressFor` and `referenceKey` name them. A row that does not say which pull request it is counts,
 and is never compared.
 
-**"Updated" follows SpecForge's badges, with a memory of the plugin's own.** SpecForge marks a pull request as
-updated when its build, its feedback, its head or its number of comments differs from a baseline
-(`pullRequestUpdates.ts`), and the key compares the same signals. The baselines, though, are in the local storage
-of SpecForge's web view (`specforge.prSeen.v1`): the server knows nothing of them, the app's windows share one
-and each browser has its own, and reading WebKit's storage files from outside was not something to build a key
-on. So the
-plugin keeps its own baseline: a pull request is taken as seen when it is first listed, and after that only when
-the Updated PRs key is pressed, since a press is the one moment the plugin knows the user is looking at
-SpecForge. A press that opened nothing takes nothing for seen. SpecForge's `updatedAtUnix` was not used, for the
-reason its own code gives: it moves at a title edit and stands still when a build finishes.
+**"Updated" first had a memory of the plugin's own.** SpecForge marks a pull request as updated when its build,
+its feedback, its head or its number of comments differs from a baseline (`pullRequestUpdates.ts`), and the key
+compares the same signals. The baselines were in the local storage of SpecForge's web view
+(`specforge.prSeen.v1`): the server knew nothing of them, the app's windows shared one and each browser had its
+own, and reading WebKit's storage files from outside was not something to build a key on. So the plugin kept its
+own: a pull request was taken as seen when it was first listed, and after that only when the Updated PRs key was
+pressed. On the deck that was wrong within the hour: a pull request opened in SpecForge lost its badge there and
+stayed on the key.
 
-**The look is taken at the press, and counted once SpecForge is open.** Opening takes a moment: `lsof`, `ps`,
-`open`. In it the key can leave the page, as with a profile that follows the frontmost app, which stops the
-monitor; and a pull request can change. So the press notes what was listed, and what is taken for seen afterwards
-is that, whatever the monitor is doing by then. A review found both: a look that was lost with the key, and a
-change nobody had been shown taken for seen.
+**Now the baselines are SpecForge's, asked for like the lists.** SpecForge was changed to keep them in its
+service (`pull-request-seen.json`, the commands `get_pull_request_seen` and `update_pull_request_seen`, the
+notice `pull-request-seen-changed`), so that its windows and browsers share them and anything local can read
+them. The plugin asks for them in every reading and counts the listed pull requests that differ from theirs:
+`parseBaseline` and `hasNews` are SpecForge's `parse` and `updateReason`, and the key is its `updateKey`, with
+only the ASCII letters of the repository lowered and the head compared letter for letter, as there. The plugin
+remembers nothing, so a restart loses nothing, and the press of Updated PRs went back to opening SpecForge and
+no more. The notice is one more event on the stream, and any event leads to a reading, so a pull request that is
+read leaves the key within the second the readings are spaced by. A reading waits a quarter of a second after
+the event that asks for it: a pull request that changes while it is open in SpecForge is announced as changed,
+and a moment later as seen, and a reading between the two showed a 1 for a second. A review pointed that out. A pull request without a baseline is not
+counted: SpecForge gives it one the first time its tree lists it. SpecForge's `updatedAtUnix` was not used, for
+the reason its own code gives: it moves at a title edit and stands still when a build finishes.
+
+**A SpecForge that does not tell is not a zero.** An older SpecForge declines `get_pull_request_seen` with 422,
+as it declines any command it does not know. The count is then not known, and Updated PRs shows the dash it
+shows without a list, while the other keys go on. An answer that is no list is treated the same; a failure of
+another kind ends the connection like any failed reading.
+
+**Run against both kinds of SpecForge.** Against `specforge-serve` built with the baselines, on a home directory
+of its own so that nothing real was written: `0 in flight; pull requests: not listed`, the baselines read and
+no provider followed. Against the running app, from before them: `7 in flight; pull requests: 5 open, 1 waiting,
+updated not told`. A count above zero was only seen against the stand-in server of the tests.
 
 **No list is not zero.** While SpecForge follows no provider, or neither answers, the two keys that count pull
 requests show a dash. The SpecForge key leaves its PR column out in that case as it always did.

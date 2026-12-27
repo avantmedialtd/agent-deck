@@ -3,8 +3,8 @@ import { list, record } from "../opencode/json";
 /**
  * What tells that a pull request has changed, as SpecForge's own update badges tell it (`pullRequestUpdates.ts` in
  * SpecForge): its build, the feedback on it, its head and how many comments it has. A signal is left out when
- * the list does not state it; one that is left out is never compared. SpecForge also keeps the number of commits,
- * for the wording of its badge alone.
+ * it is not known: the list does not state it, or SpecForge's baseline does not hold it. One that is left out is
+ * never compared. SpecForge also keeps the number of commits, for the wording of its badge alone.
  */
 export type Signals = {
 	/** State of the checks of the latest commit: `passing`, `failing`, `pending`, or `none`. */
@@ -30,8 +30,8 @@ export type Listing = {
 	signals: Map<string, Signals>;
 };
 
-/** The most pull requests that are remembered. */
-const MAX_SEEN = 512;
+/** A baseline as SpecForge stores it; see {@link parseBaseline}. Kept in step with `STORED` in SpecForge. */
+const BASELINE = /^(none|passing|failing|pending):(\d+(?:,\d+){4})?(?::([0-9a-fA-F]*):(\d*):(\d*))?$/;
 
 const BUILDS = ["passing", "failing", "pending"];
 
@@ -46,7 +46,9 @@ function count(value: unknown): number | undefined {
 
 /**
  * Names a pull request, whichever list it is found in: a number is unique within its repository only, and a
- * repository within its provider.
+ * repository within its provider. The key is the one SpecForge keeps the pull request's baseline under
+ * (`updateKey` there): `provider/owner/repo/number`, the owner and the repository with their ASCII letters
+ * lowered.
  * @param provider The provider whose list the pull request is in.
  * @param pullRequest The pull request, as SpecForge lists it.
  * @returns The key, or `undefined` for a row that does not say which pull request it is.
@@ -59,7 +61,7 @@ function keyOf(provider: string, pullRequest: Record<string, unknown>): string |
 		return undefined;
 	}
 
-	return `${provider}/${repoFullName.toLowerCase()}/${id as number}`;
+	return `${provider}/${repoFullName.replace(/[A-Z]+/g, (run) => run.toLowerCase())}/${id as number}`;
 }
 
 /**
@@ -74,13 +76,15 @@ export function signalsOf(pullRequest: Record<string, unknown>): Signals {
 	return {
 		build: typeof checks === "string" && BUILDS.includes(checks) ? checks : "none",
 		feedback: feedback.map((value) => count(value) ?? 0).join(","),
-		head: typeof headCommit === "string" && /^[0-9a-f]+$/i.test(headCommit) ? headCommit.toLowerCase() : undefined,
+		// As it is spelled: SpecForge compares the head with its baseline letter for letter.
+		head: typeof headCommit === "string" && /^[0-9a-f]+$/i.test(headCommit) ? headCommit : undefined,
 		comments: count(pullRequest.comments),
 	};
 }
 
 /**
- * Tells whether a pull request has news: whether it changed in a way SpecForge would put a badge on.
+ * Tells whether a pull request has news: whether it changed in a way SpecForge puts a badge on (`updateReason`
+ * there).
  *
  * Its head moved, its number of comments changed, its build changed state, or the feedback on it changed. A signal
  * either side does not know is not compared.
@@ -138,72 +142,68 @@ export function listPullRequests(github: unknown, bitbucket: unknown): Listing {
 }
 
 /**
- * Remembers how each pull request looked when the user last looked, and tells which have changed since.
- *
- * SpecForge keeps such a memory itself, but in the storage of its web view, where nothing outside can read it,
- * and its app and each browser have their own. So this is the plugin's: a pull request is seen as it is when it is
- * first listed, and from then on only when {@link PullRequestNews.acknowledge} says the user has looked.
+ * Reads a baseline: how a pull request looked when the user last saw it in SpecForge, in SpecForge's own notation,
+ * `build:feedback:head:commits:comments`. Every part but the build is empty when not known, and a baseline from
+ * before the head and the counts were kept ends after the feedback.
+ * @param value The baseline, as SpecForge stores it.
+ * @returns Its signals, or `undefined` when it is not a baseline: SpecForge then compares the pull request with
+ * nothing either.
  */
-export class PullRequestNews {
-	/** The signals each pull request was last seen with, by key. */
-	readonly #seen = new Map<string, Signals>();
-
-	/**
-	 * Takes in what is listed now, and counts the pull requests that have news.
-	 *
-	 * A pull request that is listed for the first time is news to nobody: it is remembered as it is. So is a signal
-	 * that was not known before.
-	 * @param signals The signals of each listed pull request, by key.
-	 * @returns How many of them differ from how they were last seen.
-	 */
-	take(signals: ReadonlyMap<string, Signals>): number {
-		let news = 0;
-		for (const [key, now] of signals) {
-			const before = this.#seen.get(key);
-			if (before === undefined) {
-				this.#seen.set(key, { ...now });
-				continue;
-			}
-
-			before.feedback ??= now.feedback;
-			before.head ??= now.head;
-			before.comments ??= now.comments;
-			if (hasNews(before, now)) {
-				news++;
-			}
-		}
-
-		// Pull requests that are no longer listed are forgotten first, and only once there are too many.
-		for (const key of this.#seen.keys()) {
-			if (this.#seen.size <= MAX_SEEN) {
-				break;
-			}
-
-			if (!signals.has(key)) {
-				this.#seen.delete(key);
-			}
-		}
-
-		return news;
+export function parseBaseline(value: unknown): Signals | undefined {
+	const match = typeof value === "string" ? BASELINE.exec(value) : null;
+	if (match === null) {
+		return undefined;
 	}
 
-	/**
-	 * Remembers every listed pull request as it is now: the user has looked.
-	 * @param signals The signals of each listed pull request, by key.
-	 */
-	acknowledge(signals: ReadonlyMap<string, Signals>): void {
-		for (const [key, now] of signals) {
-			// What the list does not state now is kept as it was last known.
-			this.#seen.set(key, { ...this.#seen.get(key), ...definedOf(now) });
-		}
-	}
+	const [, build, feedback, head, , comments] = match;
+	return {
+		build,
+		feedback: feedback || undefined,
+		head: head || undefined,
+		comments: comments ? Number(comments) : undefined,
+	};
 }
 
 /**
- * Leaves out the signals that are not known.
- * @param signals The signals.
- * @returns The ones that have a value.
+ * Reads the baselines SpecForge keeps: for each pull request it has shown, how it looked when the user last saw it.
+ * @param answer What SpecForge's `get_pull_request_seen` answered: a list of pairs, a key and a baseline.
+ * @returns The signals of each baseline by key, or `undefined` when the answer is no such list, as when SpecForge
+ * is too old to keep them where they can be asked for.
  */
-function definedOf(signals: Signals): Signals {
-	return Object.fromEntries(Object.entries(signals).filter(([, value]) => value !== undefined)) as Signals;
+export function readBaselines(answer: unknown): Map<string, Signals> | undefined {
+	if (!Array.isArray(answer)) {
+		return undefined;
+	}
+
+	const baselines = new Map<string, Signals>();
+	for (const pair of answer as unknown[]) {
+		const [key, value] = Array.isArray(pair) ? (pair as unknown[]) : [];
+		const signals = parseBaseline(value);
+		if (typeof key === "string" && signals !== undefined) {
+			baselines.set(key, signals);
+		}
+	}
+
+	return baselines;
+}
+
+/**
+ * Counts the pull requests SpecForge shows as updated: those that differ from their baseline.
+ *
+ * One without a baseline is not counted. SpecForge gives it one, as it is, the next time its tree lists it, and
+ * puts no badge on it until then.
+ * @param signals The signals of each listed pull request, by key.
+ * @param baselines The baselines, by key.
+ * @returns How many have news.
+ */
+export function countUpdated(signals: ReadonlyMap<string, Signals>, baselines: ReadonlyMap<string, Signals>): number {
+	let updated = 0;
+	for (const [key, now] of signals) {
+		const before = baselines.get(key);
+		if (before !== undefined && hasNews(before, now)) {
+			updated++;
+		}
+	}
+
+	return updated;
 }

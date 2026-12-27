@@ -170,6 +170,20 @@ describe("the keys that count pull requests", () => {
 		expect(svg).not.toBe(renderSpecForgeImage(ok(4, 0, { listed: true }), face));
 	});
 
+	it("shows a dash on Updated PRs alone when SpecForge does not tell which are updated", () => {
+		const untold: SpecForgeSnapshot = { status: "ok", changes: 4, waiting: 1, open: 3, updated: undefined, listed: true };
+		const svg = renderSpecForgeImage(untold, "updated");
+		expect(texts(svg)).toEqual(["UPDATED PRS"]);
+		expect(svg).toContain(`<rect x="56" y="92" width="32" height="8"`);
+		// As dim as with nothing to count, and not a zero.
+		expect(svg).not.toBe(renderSpecForgeImage({ ...untold, updated: 0 }, "updated"));
+		expect(svg).toBe(renderSpecForgeImage({ ...untold, listed: false }, "updated"));
+
+		expect(texts(renderSpecForgeImage(untold, "open"))).toEqual(["OPEN PRS", "3"]);
+		expect(texts(renderSpecForgeImage(untold, "specs"))).toEqual(["SPECS", "4"]);
+		expect(texts(renderSpecForgeImage(untold, "summary"))).toEqual(["SPEC", "4", "PR", "1"]);
+	});
+
 	it("leave the changes in flight on the keys that count those, which need no provider", () => {
 		const unlisted = ok(4, 0, { listed: false });
 		expect(texts(renderSpecForgeImage(unlisted, "specs"))).toEqual(["SPECS", "4"]);
