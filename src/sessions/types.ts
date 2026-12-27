@@ -61,6 +61,13 @@ export type Session = {
 	 */
 	readonly scheduledWakeups: number;
 
+	/**
+	 * When the session's last turn ended with nobody there to see it, in epoch milliseconds: it is idle, and holds
+	 * a reply that has not been looked at. `undefined` once the session is opened or carries on, and for every
+	 * session that cannot be told to be out of sight; see `SessionStoreOptions.isWatched`.
+	 */
+	readonly unseenSince?: number;
+
 	/** The owning process, once identified. OpenCode sessions have none: they live in a service shared by all of them. */
 	readonly process?: SessionProcess;
 };
@@ -85,6 +92,9 @@ export type SessionCounts = {
 	running: number;
 	waiting: number;
 	idle: number;
+
+	/** How many of the idle sessions hold a reply nobody has looked at; see `Session.unseenSince`. */
+	unseen: number;
 	total: number;
 };
 

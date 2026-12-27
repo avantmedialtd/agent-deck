@@ -71,6 +71,50 @@ the session to idle.
 **There is no event for an approved prompt.** A session shows as waiting from the prompt until the tool call
 completes. The brief already described this; it is noted here because it is visible with long-running commands.
 
+## Unseen replies
+
+The request was for the idle sessions that have had messages since they were last looked at. Claude Code 2.1.358
+has no such list to hand over, so the plugin keeps its own.
+
+**Nothing says which sessions hold something new.** `claude agents --json`, the documented way to read session
+state from a script, gave `pid`, `id`, `cwd`, `kind`, `startedAt`, `sessionId`, `name`, `status` and `state` per
+session. `~/.claude/jobs/<id>/state.json` adds when the session last finished (`lastTerminalAt`) but not when it
+was last opened. The documentation of agent view was not found to describe a mark for unread either: its icons
+stand for working, needs input, idle, completed, failed and stopped.
+
+**Nothing is sent when a session is opened or left.** A background session with a hook on `SessionStart`,
+`UserPromptSubmit`, `MessageDisplay`, `Notification`, `Stop`, `SessionEnd`, `CwdChanged` and `ConfigChange` was
+attached to with `claude attach` and left again: none of them fired. The `agent_completed` and `agent_needs_input`
+notifications are documented to fire only while agent view is open, and say that a session finished, not that it
+was looked at.
+
+**The record of a running session says whether it is being watched.** Claude Code keeps
+`~/.claude/sessions/<pid>.json` per running session, with the hooks' `sessionId`, and `kind`: `bg` for a
+background session, `interactive` for one in a terminal or in the desktop app. A background session's record
+holds `"unwatched": true`. Within a second of `claude attach` the field was gone, and it was back a moment after
+the attaching terminal went away; nothing else in the record changed. Neither the file nor the field is
+documented, hence every other answer is taken for "nothing known", which marks no session.
+
+**Unseen is decided as the turn ends, and withdrawn when the session is opened.** The records hold no history:
+`unwatched` says who is there now, not whether anybody has been since the reply. So the plugin asks once, at the
+`Stop` or `StopFailure` that leaves the session idle, and from then on follows the record: the directory is
+watched, and read every five seconds besides, and a record that goes from unwatched to watched clears the mark.
+In the trial the mark was cleared 140 ms after attaching. A record that is caught half-written keeps what it last
+said, and of two records that name the same session, the one of the process that started last counts: a process
+that dies leaves its record behind.
+
+**A restart out of sight keeps the mark.** `SessionStart` otherwise means somebody resumed or cleared the
+session, which they do in front of it. A background session is also restarted by Claude Code itself, after an
+update for example, and is then as unwatched as before.
+
+**Terminal tabs and the desktop app are left out.** A session in a tab of its own is always attached, whether or
+not the tab is the selected one. iTerm draws a mark on a tab with new output, but its scripting dictionary has no
+property for it; telling by the selected tab would mean asking iTerm every few seconds. The desktop app keeps
+`lastFocusedAt` and `lastActivityAt` per session, which were looked at and not tried.
+
+**Not exercised: agent view.** Opening a session from agent view was not tried, only `claude attach`; nor was
+peeking at one there, which shows its latest output without attaching and may well leave `unwatched` in place.
+
 ## OpenCode
 
 Observed with OpenCode 2.6.6; its [documentation](https://opencode.ai/docs/) describes the HTTP API as

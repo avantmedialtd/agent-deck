@@ -20,14 +20,17 @@ import {
 	USAGE_PROVIDERS,
 	USAGE_REFRESH_MS,
 	USAGE_REQUEST_TIMEOUT_MS,
+	VIEWER_POLL_MS,
 } from "./config";
 import { OpenCodeMonitor } from "./opencode/opencode-monitor";
 import { registrationPath } from "./opencode/service";
 import { HookServer } from "./server/hook-server";
 import { SessionMonitor } from "./sessions/session-monitor";
 import { SessionStore } from "./sessions/session-store";
+import { shortId } from "./sessions/short-id";
+import { SessionViewers } from "./sessions/viewers";
 import { chatGptUsage } from "./usage/chatgpt";
-import { claudeUsage } from "./usage/claude";
+import { claudeConfigDir, claudeUsage } from "./usage/claude";
 import type { UsageSource } from "./usage/types";
 import { UsageMonitor } from "./usage/usage-monitor";
 
@@ -37,14 +40,29 @@ const log = streamDeck.logger;
 
 // The store lives in memory only: after a restart it starts empty. Claude Code sessions come back as their events
 // arrive; OpenCode's service is asked what its sessions are doing.
+const sessionsLog = log.createScope("Sessions");
 const store = new SessionStore({
 	onListenerError: (error) => log.error("A session subscriber failed", error),
+	isWatched: (id) => viewers.isWatched(id),
+});
+
+// Which background sessions somebody has open is read from Claude Code's own records: a reply that arrives
+// while its session is out of sight stays unseen until the session is opened.
+const viewers = new SessionViewers({
+	directory: join(claudeConfigDir(homedir()), "sessions"),
+	pollMs: VIEWER_POLL_MS,
+	onWatched: (id) => {
+		if (store.markSeen(id)) {
+			sessionsLog.info(`${shortId(id)} idle, seen (opened)`);
+		}
+	},
+	log: log.createScope("Viewers"),
 });
 
 const monitor = new SessionMonitor(store, {
 	reapIntervalMs: REAP_INTERVAL_MS,
 	untrackedTtlMs: UNTRACKED_SESSION_TTL_MS,
-	log: log.createScope("Sessions"),
+	log: sessionsLog,
 });
 
 const server = new HookServer({
@@ -92,6 +110,7 @@ streamDeck.actions.registerAction(
 	new ChatGptUsageAction(USAGE_PROVIDERS.chatGpt, usageMonitor("ChatGPT", chatGptUsage(usage)), log.createScope("Usage")),
 );
 
+viewers.start();
 server.start();
 monitor.start();
 openCode.start();

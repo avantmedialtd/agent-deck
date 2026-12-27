@@ -182,7 +182,7 @@ export async function focusSession(session: Session | undefined, log: Log, syste
 	log.info(
 		session
 			? `Could not locate session ${shortId(session.id)}; ${activated ? "activated" : "failed to activate"} ${fallback}`
-			: `No session is waiting; ${activated ? "activated" : "failed to activate"} ${fallback}`,
+			: `No session is waiting or unseen; ${activated ? "activated" : "failed to activate"} ${fallback}`,
 	);
 	return activated ? "app" : "none";
 }

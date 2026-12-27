@@ -56,11 +56,14 @@ export class SessionMonitor {
 		const { log } = this.#options;
 		const id = event.session_id;
 
-		const before = this.#store.get(id)?.state;
+		const previous = this.#store.get(id);
+		const before = previous?.state;
 		const after = this.#store.apply(event);
-		if (before !== after) {
+		const unseen = this.#store.get(id)?.unseenSince !== undefined;
+		if (before !== after || unseen !== (previous?.unseenSince !== undefined)) {
 			// Payloads hold prompts and tool input: log what happened, never the payload.
-			log.info(`${shortId(id)} ${before ?? "new"} -> ${after ?? "ended"} (${describe(request)})`);
+			const mark = unseen ? ", unseen" : "";
+			log.info(`${shortId(id)} ${before ?? "new"} -> ${after ?? "ended"}${mark} (${describe(request)})`);
 		} else {
 			log.debug(`${shortId(id)} ${after ?? "unknown"} (${describe(request)})`);
 		}
