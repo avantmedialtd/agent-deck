@@ -56,6 +56,12 @@ export const REAP_INTERVAL_MS = 5_000;
  */
 export const UNTRACKED_SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 
+/**
+ * How often Claude Code's session records are read for who has a background session open, in milliseconds.
+ * Changes to them are noticed as they happen; this is for the ones that are not.
+ */
+export const VIEWER_POLL_MS = 5_000;
+
 /** Delay before looking for OpenCode's background service again after it could not be reached, in milliseconds. */
 export const OPENCODE_RETRY_MS = 5_000;
 

@@ -61,6 +61,33 @@ describe("renderKeyImage", () => {
 		expect(alert.match(/<rect /g)).toHaveLength(2);
 	});
 
+	it("adds a NEW column, in blue, for replies nobody has looked at", () => {
+		const svg = renderKeyImage({ running: 2, waiting: 0, unseen: 1, total: 4 });
+		expect(texts(svg)).toEqual(["RUN", "2", "NEW", "1"]);
+		expect(svg).toContain(`<rect x="71" y="18" width="2"`);
+		expect(svg).toMatch(/fill="#58a6ff">1</);
+		expect(background(svg)).toBe(background(renderKeyImage({ running: 2, waiting: 0, total: 4 })));
+	});
+
+	it("leaves the NEW column out when every reply has been seen", () => {
+		expect(texts(renderKeyImage({ running: 2, waiting: 0, unseen: 0, total: 4 }))).toEqual(["RUN", "2"]);
+		expect(texts(renderKeyImage({ running: 2, waiting: 1, unseen: 0, total: 4 }))).toEqual(["RUN", "2", "WAIT", "1"]);
+	});
+
+	it("fits three columns on the key, with smaller lettering", () => {
+		const svg = renderKeyImage({ running: 1, waiting: 2, unseen: 12, total: 20 });
+		expect(texts(svg)).toEqual(["RUN", "1", "WAIT", "2", "NEW", "12"]);
+		expect(svg).toContain(`<text x="24" y="34"`);
+		expect(svg).toContain(`<text x="72" y="34"`);
+		expect(svg).toContain(`<text x="120" y="34"`);
+		expect(svg).toContain(`<rect x="47" y="18" width="2"`);
+		expect(svg).toContain(`<rect x="95" y="18" width="2"`);
+		expect(svg).toContain(`font-size="15"`);
+		expect(svg).toContain(`font-size="54"`);
+		expect(svg).toContain(`font-size="38"`);
+		expect(svg).not.toContain(`font-size="76"`);
+	});
+
 	it("shrinks large numbers to fit and caps them", () => {
 		expect(renderKeyImage({ running: 7, waiting: 0, total: 7 })).toContain(`font-size="76"`);
 		expect(renderKeyImage({ running: 12, waiting: 0, total: 12 })).toContain(`font-size="58"`);

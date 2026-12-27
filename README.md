@@ -2,8 +2,8 @@
 
 A Stream Deck plugin with three keys:
 
-- **Agents** shows live how many Claude Code and OpenCode sessions on this Mac are running and how many are
-  waiting on you.
+- **Agents** shows live how many Claude Code and OpenCode sessions on this Mac are running, how many are
+  waiting on you, and how many have answered while you were not looking.
 - **Claude Usage** and **ChatGPT Usage** show how much of your 5-hour and weekly usage limits is spent.
 
 ## The Agents key
@@ -12,9 +12,11 @@ A Stream Deck plugin with three keys:
 - **WAIT** (amber): sessions blocked on you: a permission prompt, a question, a plan to approve, or an MCP
   server asking for input. The whole key turns amber while any session is waiting. While none is, the column
   is left out and RUN takes the whole key.
+- **NEW** (blue): background sessions of Claude Code that finished a turn while you did not have them open, and
+  that you have not opened since. The column is left out while there are none.
 - The key is dim when there are no sessions at all.
 - **Press** the key to bring the session that has waited the longest to the front, in its terminal or in the
-  desktop app that shows it.
+  desktop app that shows it; when none is waiting, the session whose reply has gone unseen the longest.
 
 Interactive sessions, headless runs (`claude -p`, `opencode run`) and background sessions (`claude --bg`) are all
 counted the same way.
@@ -74,6 +76,23 @@ without anyone typing: a task it started in the background and that is in flight
 monitor or a workflow), or a wakeup it scheduled for itself (a check-in later, the next iteration of `/loop`, a
 scheduled task). `Stop` lists both (`background_tasks` and `session_crons`); the session is idle once a turn ends
 with neither.
+
+#### Replies you have not seen
+
+Claude Code sends no event when you open a session or leave it, and neither `claude agents --json` nor a hook
+says which sessions hold something new. What it does keep is a record per running session,
+`~/.claude/sessions/<pid>.json`, and the record of a background session (`claude --bg`, or one started from agent
+view) carries `"unwatched": true` for as long as the session is not open in any terminal.
+
+- When a turn ends and leaves the session idle, the plugin looks at that record: with nobody watching, the session
+  is marked as unseen.
+- The records are watched for changes. When one loses its `unwatched`, the session has been opened (`claude
+  attach`, or opened from agent view), and the mark is dropped. It is not set again when you leave.
+- The mark is also dropped when the session starts another turn, and never set by an interrupt: stopping a
+  session takes somebody who is there.
+
+A session started in a terminal tab or in the desktop app has no such field, and an OpenCode session is not listed
+while idle, so only background sessions of Claude Code are ever marked.
 
 #### Sessions that end without saying so
 
@@ -217,8 +236,9 @@ listening in the plugin's place while it is not running; and `~/.curlrc` and pro
 
 ## Pressing the key
 
-The plugin takes the session that has been waiting the longest. A session that a desktop app shows is opened
-there, by sending the app a link, which also brings the app to the front:
+The plugin takes the session that has been waiting the longest, or with none waiting the one whose reply has gone
+unseen the longest. A session that a desktop app shows is opened there, by sending the app a link, which also
+brings the app to the front:
 
 - a Claude Code session that runs in the **Claude desktop app** (its process is one the app started):
   `claude://resume?session=<session id>`;
@@ -229,8 +249,8 @@ If the app does not take the link it is just brought to the front. Any other ses
 1. by the tty of the session's Claude Code process, in **iTerm** and in **WezTerm** (using `wezterm cli`), and
    selects that window, tab and pane;
 2. failing that, by the session's working directory, in the same terminals;
-3. if the session cannot be found, or no session is waiting, it just brings the terminal application to the
-   front.
+3. if the session cannot be found, or no session is waiting or unseen, it just brings the terminal application
+   to the front.
 
 The first press makes macOS ask whether *Stream Deck* may control *iTerm*; until that is allowed, only step 3
 works. A background session has no terminal tab of its own, so it is matched by working directory, or not at all.
@@ -246,6 +266,8 @@ its working directory, which matches a terminal tab that sits in the directory t
   logged, since they hold prompts and tool input.
 - **Current state**:
   `curl --unix-socket "$HOME/Library/Application Support/uk.avantmedia.agent-deck/hook.sock" http://localhost/uk.avantmedia.agent-deck/state`
+- **The sessions with an unseen reply**: the same, followed by `| jq '.sessions[] | select(.unseenSince)'`;
+  `unseenSince` is when the turn ended, in milliseconds since 1970.
 - **The key stays at zero**: check that the hooks are installed (`npm run hooks:diff` reports nothing to do) and
   that the plugin is listening (first line of the log). Hooks do nothing while `disableAllHooks` is set.
 - **OpenCode sessions are missing**: the log says `Watching OpenCode's service at ...` once connected, and
@@ -274,6 +296,17 @@ its working directory, which matches a terminal tab that sits in the directory t
 - What is in flight or scheduled is only known as a turn ends. After an interrupt or an API error the session
   shows as idle even if a background task is still going or a wakeup is still due; it shows as running again when
   that task finishes, or that wakeup fires, and wakes it.
+- Only background sessions of Claude Code show as **NEW**. A session in a terminal tab of its own is not
+  marked, although the tab may be out of sight: iTerm marks such a tab itself, but does not tell scripts which
+  tabs it marked. Sessions in the desktop apps are not marked either.
+- The records the mark is read from, and their `unwatched` field, are not documented. They were seen to behave
+  as described with Claude Code 2.1.358, attaching with `claude attach`; if a later version does without them,
+  no session shows as **NEW**. Whether peeking at a session in agent view counts as opening it was not tried.
+- A session that leaves a background task or a scheduled wakeup behind counts as running, not as **NEW**,
+  however long ago it answered.
+- The marks are lost when the plugin restarts, like everything else it knows.
+- Pressing the key for a background session cannot open it: it has no terminal tab of its own, so the press
+  brings forward a tab in the same directory, or just the terminal.
 - WezTerm focusing is implemented but has not been exercised against a running WezTerm.
 - Opening a session in the Claude and OpenCode desktop apps is implemented but has not been exercised against a
   session waiting in either; nor has it been seen that a session in the Claude desktop app reports through the
@@ -299,7 +332,7 @@ its working directory, which matches a terminal tab that sits in the directory t
 ## Development
 
 ```sh
-npm test             # unit tests: session state machines, reaper, process lookup, settings merge, usage, key images
+npm test             # unit tests: session state machines, reaper, viewers, process lookup, settings merge, usage, key images
 npm run typecheck
 npm run images       # regenerates the static images; needs rsvg-convert (brew install librsvg)
 npm run pack         # packages the built plugin as dist/uk.avantmedia.agent-deck.streamDeckPlugin
@@ -312,6 +345,7 @@ Every pull request and every push to `main` is tested, built, validated and pack
 | --- | --- |
 | `src/sessions/session-store.ts` | The state machine and the subscribable store; knows nothing about Stream Deck |
 | `src/sessions/session-monitor.ts`, `reaper.ts`, `processes.ts` | Feeding hook events in, and removing dead sessions |
+| `src/sessions/viewers.ts` | Reading from Claude Code's session records which background sessions somebody has open |
 | `src/opencode/opencode-monitor.ts`, `service.ts`, `sse.ts` | Listening to OpenCode's service and keeping the store in line with it |
 | `src/opencode/tracker.ts` | What OpenCode's events mean for its sessions; no I/O |
 | `src/server/hook-server.ts` | The HTTP server hooks post to |

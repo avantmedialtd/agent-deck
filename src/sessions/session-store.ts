@@ -21,6 +21,13 @@ export type SessionStoreOptions = {
 
 	/** Invoked when a subscriber throws, so that one faulty subscriber cannot break the others. */
 	onListenerError?: (error: unknown) => void;
+
+	/**
+	 * Tells whether somebody has a session open in front of them right now. Asked as a turn ends: a reply that
+	 * arrives with nobody there is one that has not been seen. `undefined` means that it cannot be known, which
+	 * is taken for "seen", and is the answer for every session when this is left out.
+	 */
+	isWatched?: (id: string) => boolean | undefined;
 };
 
 /** Agent key of a session's main conversation; subagents use their `agent_id`. */
@@ -82,6 +89,8 @@ type Entry = {
 	scheduledWakeups: number;
 	/** Open blockers by key, in the order they were raised. */
 	blockers: Map<string, Blocker>;
+	/** When the last turn ended with nobody watching; only set while the session is idle. */
+	unseenSince?: number;
 	process?: SessionProcess;
 };
 
@@ -97,6 +106,9 @@ type Entry = {
  * left tasks running in the background or a wakeup scheduled, and which prompts are currently open. Prompts are tracked individually
  * because a session can run several conversations at once (subagents), and one of them finishing a tool call says
  * nothing about a prompt another one is blocked on.
+ *
+ * An idle session is also marked as unseen when its turn ended while nobody had it open, until somebody opens it
+ * or it carries on; see {@link SessionStoreOptions.isWatched} and {@link SessionStore.markSeen}.
  */
 export class SessionStore {
 	readonly #entries = new Map<string, Entry>();
@@ -106,10 +118,12 @@ export class SessionStore {
 	readonly #listeners = new Set<SessionListener>();
 	readonly #now: () => number;
 	readonly #onListenerError: (error: unknown) => void;
+	readonly #isWatched: (id: string) => boolean | undefined;
 
 	constructor(options: SessionStoreOptions = {}) {
 		this.#now = options.now ?? Date.now;
 		this.#onListenerError = options.onListenerError ?? (() => {});
+		this.#isWatched = options.isWatched ?? (() => undefined);
 	}
 
 	/**
@@ -285,6 +299,10 @@ export class SessionStore {
 			changed = true;
 		}
 
+		if (this.#deriveUnseen(entry, event, isMain, now)) {
+			changed = true;
+		}
+
 		if (changed) {
 			this.#emit();
 		}
@@ -355,6 +373,22 @@ export class SessionStore {
 	}
 
 	/**
+	 * Records that somebody has looked at a session, for example by opening it.
+	 * @param id Session id.
+	 * @returns `true` when the session was marked as unseen until now.
+	 */
+	markSeen(id: string): boolean {
+		const entry = this.#entries.get(id);
+		if (entry?.unseenSince === undefined) {
+			return false;
+		}
+
+		entry.unseenSince = undefined;
+		this.#emit();
+		return true;
+	}
+
+	/**
 	 * Removes a session, for example because it ended or its process is gone.
 	 * @param id Session id.
 	 * @returns `true` when the session existed.
@@ -384,9 +418,12 @@ export class SessionStore {
 	 */
 	snapshot(): SessionSnapshot {
 		const sessions = [...this.#entries.values()].map(toSession);
-		const counts: SessionCounts = { running: 0, waiting: 0, idle: 0, total: sessions.length };
+		const counts: SessionCounts = { running: 0, waiting: 0, idle: 0, unseen: 0, total: sessions.length };
 		for (const session of sessions) {
 			counts[session.state]++;
+			if (session.unseenSince !== undefined) {
+				counts.unseen++;
+			}
 		}
 
 		return { sessions, counts };
@@ -408,7 +445,19 @@ export class SessionStore {
 	}
 
 	/**
-	 * Subscribes to changes: a session appearing or disappearing, or its state or working directory changing.
+	 * Lists the idle sessions that hold a reply nobody has looked at.
+	 * @returns The sessions, the one whose reply has gone unseen the longest first.
+	 */
+	unseen(): Session[] {
+		return [...this.#entries.values()]
+			.filter((entry) => entry.unseenSince !== undefined)
+			.sort((a, b) => (a.unseenSince ?? 0) - (b.unseenSince ?? 0))
+			.map(toSession);
+	}
+
+	/**
+	 * Subscribes to changes: a session appearing or disappearing, its state or working directory changing, or its
+	 * reply being left unseen or looked at.
 	 * @param listener Function invoked with a fresh snapshot after each change.
 	 * @returns Function that removes the subscription.
 	 */
@@ -521,6 +570,35 @@ export class SessionStore {
 	}
 
 	/**
+	 * Works out whether a session holds a reply nobody has looked at, after an event.
+	 *
+	 * Only the end of a turn can leave one: the session is then asked about once, and the answer stands until
+	 * somebody opens the session ({@link SessionStore.markSeen}) or it stops being idle. Opening it sends no event
+	 * of its own, so nothing here can tell that it happened.
+	 * @param entry Session, with its state already brought up to date.
+	 * @param event The event.
+	 * @param isMain Whether the event belongs to the main conversation.
+	 * @param now Current time.
+	 * @returns `true` when the session became unseen or stopped being so.
+	 */
+	#deriveUnseen(entry: Entry, event: HookEvent, isMain: boolean, now: number): boolean {
+		const before = entry.unseenSince;
+		const name = event.hook_event_name;
+		if (entry.state !== "idle" || name === "Interrupt") {
+			// At work again, blocked on a prompt, or stopped by somebody who was evidently there.
+			entry.unseenSince = undefined;
+		} else if (isMain && (name === "Stop" || name === "StopFailure")) {
+			entry.unseenSince = this.#isWatched(entry.id) === false ? now : undefined;
+		} else if (name === "SessionStart" && event.source !== "compact" && this.#isWatched(entry.id) !== false) {
+			// Resumed or cleared where somebody can see it. A background session that was merely restarted, by an
+			// update of Claude Code for example, is still out of sight and keeps its mark.
+			entry.unseenSince = undefined;
+		}
+
+		return entry.unseenSince !== before;
+	}
+
+	/**
 	 * Forgets the sessions that ended long enough ago for their stragglers to have arrived.
 	 * @param now Current time.
 	 */
@@ -619,6 +697,7 @@ function toSession(entry: Entry): Session {
 		stateSince: entry.stateSince,
 		backgroundTasks: entry.backgroundTasks,
 		scheduledWakeups: entry.scheduledWakeups,
+		unseenSince: entry.unseenSince,
 		process: entry.process ? { ...entry.process } : undefined,
 	};
 }

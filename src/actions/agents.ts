@@ -8,8 +8,9 @@ import type { SessionStore } from "../sessions/session-store";
 import { KeyPainter } from "./key-painter";
 
 /**
- * Key that shows how many agent sessions are running and how many are waiting on the user. Pressing it
- * brings the session that has waited the longest to the front, in its terminal or in the desktop app that shows it.
+ * Key that shows how many agent sessions are running, how many are waiting on the user, and how many hold a reply
+ * nobody has looked at. Pressing it brings the session that has waited the longest to the front, in its terminal or
+ * in the desktop app that shows it; with none waiting, the one whose reply has gone unseen the longest.
  */
 @action({ UUID: AGENTS_ACTION_UUID })
 export class AgentsAction extends SingletonAction {
@@ -39,7 +40,9 @@ export class AgentsAction extends SingletonAction {
 	/** @inheritdoc */
 	override async onKeyDown(ev: KeyDownEvent): Promise<void> {
 		try {
-			const result = await focusSession(this.#store.longestWaiting(), this.#log);
+			// A prompt holds its session up, an unseen reply holds nothing up: waiting sessions come first.
+			const session = this.#store.longestWaiting() ?? this.#store.unseen()[0];
+			const result = await focusSession(session, this.#log);
 			if (result === "none") {
 				await ev.action.showAlert();
 			}

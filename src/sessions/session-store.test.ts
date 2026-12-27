@@ -30,7 +30,7 @@ const bash = { tool_name: "Bash", tool_input: { command: "npm test", description
 describe("session lifecycle", () => {
 	it("starts with no sessions", () => {
 		const { store } = setup();
-		expect(store.snapshot()).toEqual({ sessions: [], counts: { running: 0, waiting: 0, idle: 0, total: 0 } });
+		expect(store.snapshot()).toEqual({ sessions: [], counts: { running: 0, waiting: 0, idle: 0, unseen: 0, total: 0 } });
 	});
 
 	it("is idle after SessionStart", () => {
@@ -734,9 +734,9 @@ describe("subscriptions", () => {
 		store.apply(event("SessionEnd"));
 
 		expect(seen.map((snapshot) => snapshot.counts)).toEqual([
-			{ running: 0, waiting: 0, idle: 1, total: 1 },
-			{ running: 1, waiting: 0, idle: 0, total: 1 },
-			{ running: 0, waiting: 0, idle: 0, total: 0 },
+			{ running: 0, waiting: 0, idle: 1, unseen: 0, total: 1 },
+			{ running: 1, waiting: 0, idle: 0, unseen: 0, total: 1 },
+			{ running: 0, waiting: 0, idle: 0, unseen: 0, total: 0 },
 		]);
 	});
 
@@ -805,7 +805,7 @@ describe("sessions reported by other agents", () => {
 		store.apply(event("UserPromptSubmit"));
 
 		expect(store.report(reported)).toBe("running");
-		expect(store.snapshot().counts).toEqual({ running: 2, waiting: 0, idle: 0, total: 2 });
+		expect(store.snapshot().counts).toEqual({ running: 2, waiting: 0, idle: 0, unseen: 0, total: 2 });
 		expect(store.get("ses_1")).toEqual({
 			id: "ses_1",
 			agent: "opencode",
@@ -869,5 +869,163 @@ describe("sessions reported by other agents", () => {
 		store.apply(event("UserPromptSubmit"));
 		expect(store.report({ ...reported, id: "s1", state: "waiting" })).toBeUndefined();
 		expect(store.get("s1")).toMatchObject({ agent: "claude", state: "running" });
+	});
+});
+
+describe("replies nobody has looked at", () => {
+	/** Builds a store that is told who is watching each session; a session that is not listed is not known about. */
+	function watching(watched: Record<string, boolean> = { s1: false }) {
+		const clock = { now: 1_000 };
+		const store = new SessionStore({ now: () => clock.now, isWatched: (id) => watched[id] });
+		return { clock, store, watched };
+	}
+
+	it("marks a session whose turn ends while nobody has it open", () => {
+		const { clock, store } = watching();
+		store.apply(event("UserPromptSubmit"));
+		clock.now = 5_000;
+		store.apply(event("Stop"));
+
+		expect(store.get("s1")).toMatchObject({ state: "idle", unseenSince: 5_000 });
+		expect(store.snapshot().counts).toEqual({ running: 0, waiting: 0, idle: 1, unseen: 1, total: 1 });
+		expect(store.unseen().map((session) => session.id)).toEqual(["s1"]);
+	});
+
+	it("marks it when the turn ended on an error too", () => {
+		const { store } = watching();
+		store.apply(event("UserPromptSubmit"));
+		store.apply(event("StopFailure"));
+		expect(store.get("s1")?.unseenSince).toBe(1_000);
+	});
+
+	it("leaves a session alone that somebody has open, or that nothing is known about", () => {
+		const { store } = watching({ open: true });
+		for (const id of ["open", "unknown"]) {
+			store.apply(event("UserPromptSubmit", { session_id: id }));
+			store.apply(event("Stop", { session_id: id }));
+		}
+
+		expect(store.unseen()).toEqual([]);
+		expect(store.snapshot().counts).toMatchObject({ idle: 2, unseen: 0 });
+	});
+
+	it("never marks a session when it is not told who is watching", () => {
+		const { store } = setup();
+		store.apply(event("UserPromptSubmit"));
+		store.apply(event("Stop"));
+		expect(store.get("s1")?.unseenSince).toBeUndefined();
+	});
+
+	it("marks a session it first hears of as its turn ends", () => {
+		const { store } = watching();
+		store.apply(event("Stop"));
+		expect(store.get("s1")?.unseenSince).toBe(1_000);
+	});
+
+	it("clears the mark when the session is opened", () => {
+		const { store } = watching();
+		store.apply(event("UserPromptSubmit"));
+		store.apply(event("Stop"));
+		const listener = vi.fn();
+		store.subscribe(listener);
+
+		expect(store.markSeen("s1")).toBe(true);
+		expect(store.get("s1")).toMatchObject({ state: "idle", unseenSince: undefined });
+		expect(listener).toHaveBeenCalledTimes(1);
+		expect(listener.mock.calls[0][0].counts).toMatchObject({ idle: 1, unseen: 0 });
+
+		expect(store.markSeen("s1")).toBe(false);
+		expect(store.markSeen("nobody")).toBe(false);
+		expect(listener).toHaveBeenCalledTimes(1);
+	});
+
+	it("clears the mark when the session carries on", () => {
+		const { store } = watching();
+		store.apply(event("UserPromptSubmit"));
+		store.apply(event("Stop"));
+		store.apply(event("UserPromptSubmit"));
+		expect(store.get("s1")).toMatchObject({ state: "running", unseenSince: undefined });
+	});
+
+	it("does not mark a session that was interrupted: somebody was there", () => {
+		const { store } = watching();
+		store.apply(event("UserPromptSubmit"));
+		store.apply(event("Interrupt"));
+		expect(store.get("s1")).toMatchObject({ state: "idle", unseenSince: undefined });
+
+		store.apply(event("UserPromptSubmit"));
+		store.apply(event("Stop"));
+		store.apply(event("Interrupt"));
+		expect(store.get("s1")?.unseenSince).toBeUndefined();
+	});
+
+	it("waits for the session to be idle: one with work left in the background is not marked yet", () => {
+		const { clock, store } = watching();
+		store.apply(event("UserPromptSubmit"));
+		store.apply(event("Stop", { background_tasks: [{ id: "b1", type: "shell", status: "running" }] }));
+		expect(store.get("s1")).toMatchObject({ state: "running", unseenSince: undefined });
+
+		store.apply(event("UserPromptSubmit"));
+		clock.now = 9_000;
+		store.apply(event("Stop", { background_tasks: [] }));
+		expect(store.get("s1")).toMatchObject({ state: "idle", unseenSince: 9_000 });
+	});
+
+	it("takes no notice of a subagent finishing", () => {
+		const { store } = watching();
+		store.apply(event("SessionStart"));
+		store.apply(event("Stop", { agent_id: "agent-1" }));
+		expect(store.get("s1")?.unseenSince).toBeUndefined();
+	});
+
+	it("keeps the mark from the turn's end, whatever else the session reports while idle", () => {
+		const { clock, store } = watching();
+		store.apply(event("UserPromptSubmit"));
+		store.apply(event("Stop"));
+		clock.now = 70_000;
+		store.apply(event("Notification", { notification_type: "idle_prompt" }));
+		expect(store.get("s1")?.unseenSince).toBe(1_000);
+	});
+
+	it("keeps the mark of a session that is restarted out of sight, and drops it when it is resumed in view", () => {
+		const { store, watched } = watching();
+		store.apply(event("UserPromptSubmit"));
+		store.apply(event("Stop"));
+
+		store.apply(event("SessionStart", { source: "resume" }));
+		expect(store.get("s1")?.unseenSince).toBe(1_000);
+
+		watched.s1 = true;
+		store.apply(event("SessionStart", { source: "resume" }));
+		expect(store.get("s1")?.unseenSince).toBeUndefined();
+	});
+
+	it("lists the sessions with the reply that has gone unseen the longest first", () => {
+		const { clock, store } = watching({ a: false, b: false, c: false });
+		for (const [id, at] of [["b", 3_000], ["a", 2_000], ["c", 4_000]] as const) {
+			clock.now = at;
+			store.apply(event("Stop", { session_id: id }));
+		}
+
+		expect(store.unseen().map((session) => session.id)).toEqual(["a", "b", "c"]);
+		store.markSeen("a");
+		expect(store.unseen().map((session) => session.id)).toEqual(["b", "c"]);
+	});
+
+	it("notifies when a session becomes unseen without changing state", () => {
+		const { store } = watching();
+		store.apply(event("SessionStart"));
+		const listener = vi.fn();
+		store.subscribe(listener);
+
+		store.apply(event("Stop"));
+		expect(listener).toHaveBeenCalledTimes(1);
+		expect(listener.mock.calls[0][0].counts).toMatchObject({ idle: 1, unseen: 1 });
+	});
+
+	it("never marks a session another agent reported", () => {
+		const { store } = watching({ ses_1: false });
+		store.report({ id: "ses_1", agent: "opencode", state: "idle", cwd: "/work/project" });
+		expect(store.unseen()).toEqual([]);
 	});
 });
