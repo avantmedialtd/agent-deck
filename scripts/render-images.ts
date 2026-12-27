@@ -66,6 +66,25 @@ function sheet(colour: string): string {
 }
 
 /**
+ * Draws the glyph of the keys that count pull requests, a branch that is led back into the one it left, on a
+ * 28-unit grid.
+ * @param colour Stroke colour.
+ * @returns SVG elements.
+ */
+function pullRequest(colour: string): string {
+	return (
+		`<g fill="none" stroke="${colour}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">` +
+		`<circle cx="8" cy="7" r="3"/>` +
+		`<circle cx="8" cy="21" r="3"/>` +
+		`<circle cx="20" cy="21" r="3"/>` +
+		`<path d="M8 10v8"/>` +
+		`<path d="M20 18v-6a5 5 0 0 0-5-5h-1.5"/>` +
+		`<path d="M16.5 4l-3 3 3 3"/>` +
+		`</g>`
+	);
+}
+
+/**
  * Wraps a glyph in a square, monochrome icon, as Stream Deck expects for action and category icons.
  * @param size Edge of the icon in pixels.
  * @param draw Draws the glyph in a colour.
@@ -143,8 +162,15 @@ for (const [folder, provider] of [
 	writePng(`actions/${folder}/key@2x.png`, emptyKey, USAGE_IMAGE_SIZE);
 }
 
-// The SpecForge key, until its server has answered: the column it always has, without a number.
-const unreadKey = renderSpecForgeImage({ status: "loading" });
-writeSvg("actions/specforge/icon.svg", icon(20, sheet));
-writePng("actions/specforge/key.png", unreadKey, SPECFORGE_IMAGE_SIZE / 2);
-writePng("actions/specforge/key@2x.png", unreadKey, SPECFORGE_IMAGE_SIZE);
+// The SpecForge keys, until the server has answered: what each always shows, without a number.
+for (const [folder, face, draw] of [
+	["specforge", "summary", sheet],
+	["specforge-specs", "specs", sheet],
+	["specforge-updated-prs", "updated", pullRequest],
+	["specforge-open-prs", "open", pullRequest],
+] as const) {
+	const unreadKey = renderSpecForgeImage({ status: "loading" }, face);
+	writeSvg(`actions/${folder}/icon.svg`, icon(20, draw));
+	writePng(`actions/${folder}/key.png`, unreadKey, SPECFORGE_IMAGE_SIZE / 2);
+	writePng(`actions/${folder}/key@2x.png`, unreadKey, SPECFORGE_IMAGE_SIZE);
+}

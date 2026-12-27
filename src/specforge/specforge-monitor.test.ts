@@ -219,6 +219,11 @@ function loggedTimes(text: string): number {
 }
 
 const LOADING: SpecForgeSnapshot = { status: "loading" };
+
+/** Builds a snapshot with numbers in it; no provider lists pull requests unless some are said to be open. */
+function ok(changes: number, waiting: number, open = 0, updated = 0, listed = open > 0): SpecForgeSnapshot {
+	return { status: "ok", changes, waiting, open, updated, listed };
+}
 const OFFLINE: SpecForgeSnapshot = { status: "offline", webOff: false };
 
 describe("connecting", () => {
@@ -232,12 +237,12 @@ describe("connecting", () => {
 	it("opens the event stream on the port the settings name, then reads the numbers", async () => {
 		await connect();
 
-		expect(monitor.snapshot()).toEqual({ status: "ok", changes: 4, waiting: 0 });
+		expect(monitor.snapshot()).toEqual(ok(4, 0));
 		expect(monitor.port()).toBe(port);
 		expect(specForge.streams).toBe(1);
 		expect([...specForge.commands].sort()).toEqual(["get_active_count", "get_bitbucket_pull_requests", "get_github_pull_requests"]);
 		expect(logged).toContain(`Watching SpecForge at http://127.0.0.1:${port}`);
-		expect(logged).toContain("SpecForge: 4 in flight, 0 waiting");
+		expect(logged).toContain("SpecForge: 4 in flight; pull requests: not listed");
 	});
 
 	it("says that nothing is known yet, not that the server is out of reach, while the first reading is under way", async () => {
@@ -252,7 +257,7 @@ describe("connecting", () => {
 		expect(monitor.port()).toBeUndefined();
 
 		release();
-		await shows({ status: "ok", changes: 4, waiting: 0 });
+		await shows(ok(4, 0));
 		expect(seen).toEqual(["ok"]);
 	});
 
@@ -285,7 +290,7 @@ describe("connecting", () => {
 		};
 		await connect();
 
-		expect(monitor.snapshot()).toEqual({ status: "ok", changes: 4, waiting: 5 });
+		expect(monitor.snapshot()).toEqual(ok(4, 5, 6));
 	});
 
 	it("still counts changes for a SpecForge that does not know the pull-request commands", async () => {
@@ -293,7 +298,250 @@ describe("connecting", () => {
 		specForge.statuses.set("get_bitbucket_pull_requests", 422);
 		await connect();
 
-		expect(monitor.snapshot()).toEqual({ status: "ok", changes: 4, waiting: 0 });
+		expect(monitor.snapshot()).toEqual(ok(4, 0));
+	});
+});
+
+/** Builds a pull request that can be told from every other, as SpecForge lists one. */
+function listedPullRequest(id: number, rest: Record<string, unknown> = {}): Record<string, unknown> {
+	return {
+		id,
+		repoFullName: "acme/rockets",
+		checks: "passing",
+		review: { approvals: 0, changesRequested: 0, pending: 0 },
+		unresolvedThreads: 0,
+		openTasks: 0,
+		headCommit: "abc123",
+		commits: 1,
+		comments: 0,
+		...rest,
+	};
+}
+
+/** Has GitHub list the user's own pull requests, and says so on the stream. */
+function list(...authored: Record<string, unknown>[]): void {
+	specForge.github = { status: "ok", stale: false, authored, reviewRequested: [] };
+	specForge.emit("github-pull-requests-updated");
+}
+
+describe("counting pull requests", () => {
+	it("counts the open ones at both providers, each once", async () => {
+		specForge.github = {
+			status: "ok",
+			authored: [listedPullRequest(1), listedPullRequest(2)],
+			reviewRequested: [listedPullRequest(2), listedPullRequest(3)],
+		};
+		specForge.bitbucket = { status: "ok", pullRequests: [listedPullRequest(1)], reviewRequested: [] };
+		await connect();
+
+		// Two of GitHub's three await the user's review; nothing else waits.
+		expect(monitor.snapshot()).toEqual(ok(4, 2, 4));
+	});
+
+	it("knows that a provider lists no pull request, as distinct from no provider listing any", async () => {
+		specForge.github = { status: "ok", authored: [], reviewRequested: [] };
+		await connect();
+
+		expect(monitor.snapshot()).toEqual(ok(4, 0, 0, 0, true));
+		expect(logged).toContain("SpecForge: 4 in flight; pull requests: 0 open, 0 waiting, 0 updated");
+	});
+
+	it("takes the pull requests it finds for seen, and counts the ones that change from then on", async () => {
+		list(listedPullRequest(1), listedPullRequest(2), listedPullRequest(3));
+		await connect();
+		expect(monitor.snapshot()).toEqual(ok(4, 0, 3));
+
+		list(listedPullRequest(1, { comments: 1 }), listedPullRequest(2), listedPullRequest(3, { headCommit: "def456" }));
+		await shows(ok(4, 0, 3, 2));
+		expect(logged).toContain("SpecForge: 4 in flight; pull requests: 3 open, 0 waiting, 2 updated");
+	});
+
+	it("does not count a pull request that is listed for the first time", async () => {
+		list(listedPullRequest(1));
+		await connect();
+
+		list(listedPullRequest(1), listedPullRequest(2, { checks: "failing" }));
+		await shows(ok(4, 1, 2));
+	});
+
+	it("keeps counting an updated pull request until told that the user has looked", async () => {
+		list(listedPullRequest(1));
+		await connect();
+		list(listedPullRequest(1, { comments: 1 }));
+		await shows(ok(4, 0, 1, 1));
+
+		specForge.emit("cache-updated");
+		await until(() => specForge.asked("get_active_count") === 3, "the numbers are read again");
+		await pause(20);
+		expect(monitor.snapshot()).toEqual(ok(4, 0, 1, 1));
+	});
+
+	it("counts none as updated once the user has looked, tells its subscribers, and counts again at the next change", async () => {
+		list(listedPullRequest(1), listedPullRequest(2));
+		await connect();
+		list(listedPullRequest(1, { comments: 1 }), listedPullRequest(2, { checks: "failing" }));
+		await shows(ok(4, 1, 2, 2));
+		let notified = 0;
+		monitor.subscribe(() => notified++);
+
+		monitor.look()();
+		expect(monitor.snapshot()).toEqual(ok(4, 1, 2));
+		expect(notified).toBe(1);
+
+		// Not just until the next reading.
+		specForge.emit("cache-updated");
+		await until(() => specForge.asked("get_active_count") === 3, "the numbers are read again");
+		await pause(20);
+		expect(monitor.snapshot()).toEqual(ok(4, 1, 2));
+
+		list(listedPullRequest(1, { comments: 2 }), listedPullRequest(2, { checks: "failing" }));
+		await shows(ok(4, 1, 2, 1));
+	});
+
+	it("tells nobody when the user looks and nothing was updated", async () => {
+		list(listedPullRequest(1));
+		await connect();
+		let notified = 0;
+		monitor.subscribe(() => notified++);
+
+		monitor.look()();
+		expect(notified).toBe(0);
+		expect(monitor.snapshot()).toEqual(ok(4, 0, 1));
+	});
+
+	it("does nothing when told that the user has looked while it knows no numbers", async () => {
+		let notified = 0;
+		monitor.subscribe(() => notified++);
+		monitor.look()();
+		expect(monitor.snapshot()).toEqual(LOADING);
+
+		await specForge.stop();
+		monitor.start();
+		await shows(OFFLINE);
+		notified = 0;
+		monitor.look()();
+		expect(monitor.snapshot()).toEqual(OFFLINE);
+		expect(notified).toBe(0);
+	});
+
+	it("counts what changed while it was not watching: the key was on a page nobody looked at", async () => {
+		list(listedPullRequest(1), listedPullRequest(2));
+		await connect();
+		monitor.stop();
+
+		specForge.github = { status: "ok", authored: [listedPullRequest(1, { checks: "failing" }), listedPullRequest(2)], reviewRequested: [] };
+		monitor.start();
+		await shows(ok(4, 1, 2, 1));
+	});
+
+	it("counts what changed while the server was out of reach", async () => {
+		list(listedPullRequest(1));
+		await connect();
+		specForge.github = { status: "ok", authored: [listedPullRequest(1, { comments: 5 })], reviewRequested: [] };
+		specForge.drop();
+
+		await shows(ok(4, 0, 1, 1));
+		expect(specForge.opened).toBe(2);
+	});
+
+	it("does not take what it has not shown for seen: a look while the server is away changes nothing", async () => {
+		list(listedPullRequest(1));
+		await connect();
+		list(listedPullRequest(1, { comments: 1 }));
+		await shows(ok(4, 0, 1, 1));
+
+		monitor.stop();
+		monitor.look()();
+		monitor.start();
+		await shows(ok(4, 0, 1, 1));
+	});
+
+	it("keeps a look that ends after it was stopped: the key left the page as SpecForge came to the front", async () => {
+		list(listedPullRequest(1));
+		await connect();
+		list(listedPullRequest(1, { comments: 1 }));
+		await shows(ok(4, 0, 1, 1));
+
+		const seen = monitor.look();
+		monitor.stop();
+		seen();
+		expect(monitor.snapshot()).toEqual(LOADING);
+
+		monitor.start();
+		await shows(ok(4, 0, 1));
+	});
+
+	it("keeps a look that ends while the numbers are being read again on another page", async () => {
+		list(listedPullRequest(1));
+		await connect();
+		list(listedPullRequest(1, { comments: 1 }));
+		await shows(ok(4, 0, 1, 1));
+
+		const seen = monitor.look();
+		monitor.stop();
+		let release = (): void => {};
+		specForge.gate = new Promise((resolve) => (release = resolve));
+		monitor.start();
+		await until(() => specForge.asked("get_active_count") === 3, "the numbers are being read again");
+		seen();
+
+		release();
+		await shows(ok(4, 0, 1));
+	});
+
+	it("takes for seen what was listed at the look, not what changed before the look ended", async () => {
+		list(listedPullRequest(1), listedPullRequest(2));
+		await connect();
+		list(listedPullRequest(1, { comments: 1 }), listedPullRequest(2));
+		await shows(ok(4, 0, 2, 1));
+
+		const seen = monitor.look();
+		list(listedPullRequest(1, { comments: 1 }), listedPullRequest(2, { checks: "failing" }));
+		await shows(ok(4, 1, 2, 2));
+		let notified = 0;
+		monitor.subscribe(() => notified++);
+
+		seen();
+		expect(monitor.snapshot()).toEqual(ok(4, 1, 2, 1));
+		expect(notified).toBe(1);
+	});
+
+	it("still counts a pull request that changed again between the look and its end", async () => {
+		list(listedPullRequest(1));
+		await connect();
+		list(listedPullRequest(1, { comments: 1 }));
+		await shows(ok(4, 0, 1, 1));
+
+		const seen = monitor.look();
+		list(listedPullRequest(1, { comments: 2 }));
+		await until(() => specForge.asked("get_active_count") === 3, "the numbers are read again");
+		await pause(20);
+
+		seen();
+		expect(monitor.snapshot()).toEqual(ok(4, 0, 1, 1));
+	});
+
+	it("takes nothing for seen at a look from before the numbers were known", async () => {
+		list(listedPullRequest(1));
+		const seen = monitor.look();
+		await connect();
+		list(listedPullRequest(1, { comments: 1 }));
+		await shows(ok(4, 0, 1, 1));
+
+		seen();
+		expect(monitor.snapshot()).toEqual(ok(4, 0, 1, 1));
+	});
+
+	it("counts nothing as updated for a provider that stops listing, and picks up where it was when it lists again", async () => {
+		list(listedPullRequest(1));
+		await connect();
+
+		specForge.github = { status: "error", authored: [], reviewRequested: [] };
+		specForge.emit("github-pull-requests-updated");
+		await shows(ok(4, 0));
+
+		list(listedPullRequest(1, { checks: "failing" }));
+		await shows(ok(4, 1, 1, 1));
 	});
 });
 
@@ -307,9 +555,9 @@ describe("following events", () => {
 		specForge.github = { status: "ok", stale: false, authored: [], reviewRequested: [{ id: 3 }] };
 		specForge.emit("logical-change-added", { repoId: "r", changeName: "c" });
 
-		await shows({ status: "ok", changes: 5, waiting: 1 });
+		await shows(ok(5, 1, 1));
 		expect(notified).toBe(1);
-		expect(logged).toContain("SpecForge: 5 in flight, 1 waiting");
+		expect(logged).toContain("SpecForge: 5 in flight; pull requests: 1 open, 1 waiting, 0 updated");
 	});
 
 	it("reads again at an event of a kind nobody has heard of", async () => {
@@ -317,7 +565,7 @@ describe("following events", () => {
 		specForge.changes = 0;
 		specForge.emit("something-new-in-a-later-version", { anything: true });
 
-		await shows({ status: "ok", changes: 0, waiting: 0 });
+		await shows(ok(0, 0));
 	});
 
 	it("does not tell its subscribers when the numbers are what they were", async () => {
@@ -344,7 +592,7 @@ describe("following events", () => {
 
 		specForge.changes = 9;
 		specForge.emit("cache-updated");
-		await shows({ status: "ok", changes: 9, waiting: 0 });
+		await shows(ok(9, 0));
 
 		expect(seen).toEqual(["stayed"]);
 		expect(loggedTimes("A SpecForge subscriber failed")).toBe(1);
@@ -371,7 +619,7 @@ describe("following events", () => {
 			await pause(3);
 		}
 
-		await shows({ status: "ok", changes: 14, waiting: 0 });
+		await shows(ok(14, 0));
 		await pause(150);
 		// The reading on connecting, and one for the burst.
 		expect(specForge.asked("get_active_count")).toBe(2);
@@ -395,7 +643,7 @@ describe("following events", () => {
 		specForge.gate = undefined;
 		release();
 
-		await shows({ status: "ok", changes: 7, waiting: 0 });
+		await shows(ok(7, 0));
 		await until(() => specForge.asked("get_active_count") === 3, "a third reading follows");
 		await pause(30);
 		expect(specForge.asked("get_active_count")).toBe(3);
@@ -406,7 +654,7 @@ describe("following events", () => {
 		await connect();
 
 		specForge.changes = 6;
-		await shows({ status: "ok", changes: 6, waiting: 0 });
+		await shows(ok(6, 0));
 	});
 });
 
@@ -421,7 +669,7 @@ describe("losing the server", () => {
 		await until(() => notified >= 1, "the subscribers hear of the loss");
 		expect(loggedTimes("Not watching SpecForge: its event stream")).toBe(1);
 
-		await shows({ status: "ok", changes: 1, waiting: 0 });
+		await shows(ok(1, 0));
 		expect(specForge.opened).toBe(2);
 		expect(loggedTimes("Watching SpecForge at")).toBe(2);
 	});
@@ -435,7 +683,7 @@ describe("losing the server", () => {
 
 		specForge = new FakeSpecForge();
 		await specForge.start(port);
-		await shows({ status: "ok", changes: 4, waiting: 0 });
+		await shows(ok(4, 0));
 	});
 
 	it("waits between one attempt and the next", async () => {
@@ -469,7 +717,7 @@ describe("losing the server", () => {
 
 		specForge = new FakeSpecForge();
 		await specForge.start(port);
-		await shows({ status: "ok", changes: 4, waiting: 0 });
+		await shows(ok(4, 0));
 	});
 
 	it("says that the web UI is switched off when the settings say so and nothing listens", async () => {
@@ -484,14 +732,14 @@ describe("losing the server", () => {
 		configure({ enabled: true, port });
 		specForge = new FakeSpecForge();
 		await specForge.start(port);
-		await shows({ status: "ok", changes: 4, waiting: 0 });
+		await shows(ok(4, 0));
 	});
 
 	it("watches a server that listens although the settings say the app does not serve: the standalone one", async () => {
 		configure({ enabled: false, port });
 		await connect();
 
-		expect(monitor.snapshot()).toEqual({ status: "ok", changes: 4, waiting: 0 });
+		expect(monitor.snapshot()).toEqual(ok(4, 0));
 	});
 
 	it("follows the settings to another port", async () => {
@@ -502,7 +750,7 @@ describe("losing the server", () => {
 			configure({ enabled: true, port: await moved.start() });
 			await specForge.stop();
 
-			await shows({ status: "ok", changes: 2, waiting: 0 });
+			await shows(ok(2, 0));
 			expect(monitor.port()).not.toBe(port);
 		} finally {
 			await moved.stop();
@@ -572,7 +820,7 @@ describe("what is not SpecForge, or not as expected", () => {
 		expect(loggedTimes("Not watching SpecForge: it answered get_github_pull_requests with status 500")).toBe(1);
 
 		specForge.statuses.clear();
-		await shows({ status: "ok", changes: 4, waiting: 0 });
+		await shows(ok(4, 0));
 	});
 
 	it("gives up on a server that does not answer a command in time", async () => {
@@ -642,7 +890,7 @@ describe("stopping", () => {
 
 		specForge.changes = 3;
 		monitor.start();
-		await shows({ status: "ok", changes: 3, waiting: 0 });
+		await shows(ok(3, 0));
 		expect(specForge.opened).toBe(2);
 		expect(loggedTimes("Watching SpecForge at")).toBe(1);
 	});
@@ -704,7 +952,7 @@ describe("stopping", () => {
 		}
 
 		monitor.start();
-		await shows({ status: "ok", changes: 4, waiting: 0 });
+		await shows(ok(4, 0));
 		await pause(60);
 		expect(specForge.streams).toBe(1);
 	});

@@ -20,6 +20,15 @@ export const CHATGPT_USAGE_ACTION_UUID = `${PLUGIN_UUID}.chatgpt-usage`;
 /** Unique identifier of the "SpecForge" key action; must match the action `UUID` in the manifest. */
 export const SPECFORGE_ACTION_UUID = `${PLUGIN_UUID}.specforge`;
 
+/** Unique identifier of the "Active Specs" key action; must match the action `UUID` in the manifest. */
+export const SPECFORGE_SPECS_ACTION_UUID = `${PLUGIN_UUID}.specforge-specs`;
+
+/** Unique identifier of the "Updated PRs" key action; must match the action `UUID` in the manifest. */
+export const SPECFORGE_UPDATED_PRS_ACTION_UUID = `${PLUGIN_UUID}.specforge-updated-prs`;
+
+/** Unique identifier of the "Open PRs" key action; must match the action `UUID` in the manifest. */
+export const SPECFORGE_OPEN_PRS_ACTION_UUID = `${PLUGIN_UUID}.specforge-open-prs`;
+
 /** How each usage key names its provider: its heading, and the program to sign in with. */
 export const USAGE_PROVIDERS = {
 	claude: { title: "CLAUDE", signInWith: "Claude Code" },
