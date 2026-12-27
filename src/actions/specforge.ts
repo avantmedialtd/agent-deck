@@ -71,15 +71,9 @@ class SpecForgeKeyAction extends SingletonAction {
 
 	/** @inheritdoc */
 	override async onKeyDown(ev: KeyDownEvent): Promise<void> {
-		// The press is the look, at what the key counts as it is pressed: opening takes a moment, in which the
-		// key may leave the page and a pull request may change.
-		const seen = this.#face === "updated" ? this.#monitor.look() : undefined;
 		try {
 			if ((await this.#open(this.#monitor.port())) === "none") {
-				// A press that opened nothing showed nothing, and leaves the count as it is.
 				await ev.action.showAlert();
-			} else {
-				seen?.();
 			}
 		} catch (error) {
 			this.#log.error("Failed to open SpecForge", error);
@@ -120,8 +114,8 @@ export class ActiveSpecsAction extends SpecForgeKeyAction {
 }
 
 /**
- * Key that shows how many of the pull requests SpecForge lists have changed since the key was last pressed.
- * Pressing it also takes them all for seen.
+ * Key that shows how many of the pull requests SpecForge lists it shows as updated: changed since they were last
+ * read there. Reading one in SpecForge is what takes it off the count; pressing the key only goes there.
  */
 @action({ UUID: SPECFORGE_UPDATED_PRS_ACTION_UUID })
 export class UpdatedPullRequestsAction extends SpecForgeKeyAction {

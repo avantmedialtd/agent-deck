@@ -66,22 +66,22 @@ Settings** and the dash as it does.
 - **Active Specs** (indigo): the changes in flight, the SPEC number above.
 - **Open PRs** (white): the open pull requests SpecForge lists, which are your own and those that await your
   review. One that is both counts once.
-- **Updated PRs** (blue): how many of those have changed since you last pressed this key. A pull request has
-  changed when it got new commits, when its number of comments changed, when its build went from one state to
-  another, or when the feedback on it did: approvals, requests for changes, pending reviews, unresolved
-  conversations, open tasks. These are the changes SpecForge puts a badge on. One that is listed for the first
-  time is not counted, and one that has changed counts once, however much has happened to it. SpecForge reports
-  no build and no conversations for BitBucket, so a pull request there counts by its commits, comments, reviews
-  and tasks.
-- **Pressing Updated PRs** while it shows a number brings SpecForge to the front like the others, and takes every
-  pull request for seen as it was when you pressed: the key goes back to 0 until something changes again.
-  Pressing another key leaves its count alone.
+- **Updated PRs** (blue): how many of those SpecForge shows as *Updated*: changed since you last read them
+  there. A pull request has changed when it got new commits, when its number of comments changed, when its build
+  went from one state to another, or when the feedback on it did: approvals, requests for changes, pending
+  reviews, unresolved conversations, open tasks. The key counts from SpecForge's own record of how each pull
+  request looked when you last saw it, so it counts the pull requests that carry an *Updated* badge there, each
+  once wherever its tree shows it: reading a pull request in SpecForge, in its app or in a browser, takes it off
+  the key a moment later. One that has changed counts
+  once, however much has happened to it, and one SpecForge has not listed in its tree yet is not counted.
+  SpecForge reports no build and no conversations for BitBucket, so a pull request there counts by its commits,
+  comments, reviews and tasks.
+- **Pressing Updated PRs** brings SpecForge to the front like the others, and marks nothing as read: that is
+  done by reading the pull request there.
 - A key that counts pull requests shows a dash, not a 0, while SpecForge has a list from no provider: none is
   switched on, or the ones that are, are signed out, out of reach or not read yet. There is nothing to count
-  from.
-
-The count of updated pull requests is the plugin's own, and will not always be the number of badges you see in
-SpecForge: see [Known limitations](#known-limitations).
+  from. **Updated PRs** also shows a dash with a SpecForge that is too old to say what you have read: see
+  [Requirements](#requirements).
 
 ## How it works
 
@@ -221,18 +221,20 @@ a local server, and that server answers the plugin the way it answers the web UI
    Requests go to `127.0.0.1` and nowhere else. The server asks for no password and the plugin sends none, nor
    anything about you or your sessions.
 2. The plugin opens the server's stream of events, and each time something happens there, whatever it is, asks
-   three questions: how many changes are in flight (`get_active_count`), and what the GitHub and the BitBucket
-   pull requests are (`get_github_pull_requests`, `get_bitbucket_pull_requests`). Those are the lists SpecForge
-   already holds; asking for them sends nothing to either provider. A burst of events leads to one reading, at
-   most one a second, and the numbers are read once a minute anyway.
+   four questions: how many changes are in flight (`get_active_count`), what the GitHub and the BitBucket pull
+   requests are (`get_github_pull_requests`, `get_bitbucket_pull_requests`), and how each pull request looked
+   when you last read it in SpecForge (`get_pull_request_seen`). Those are the lists SpecForge already holds;
+   asking for them sends nothing to either provider. A burst of events leads to one reading, a quarter of a
+   second after the event and at most one a second, and the numbers are read once a minute anyway. A pull request that is read in SpecForge is such an
+   event, which is how it leaves the Updated PRs key.
 3. The lists come with titles, authors and branch names. The plugin counts rows, and neither keeps nor logs
-   those. To tell which pull requests have changed it remembers, for each, its repository and number, the state
-   of its build, the counts of its reviews, conversations, tasks and comments, and the id of its latest commit;
-   in memory only, never in a file or in the log.
+   those. To tell which pull requests have changed it compares each row with what SpecForge keeps for it: the
+   state of its build, the counts of its reviews, conversations, tasks and comments, and the id of its latest
+   commit. None of that is kept from one reading to the next, written to a file or logged.
 
 - **Only while a key is on the deck.** Putting one of the four SpecForge keys on a visible page is what turns the
   watching on: without one, SpecForge's settings are not read and nothing is asked.
-- **Nothing is changed.** Of the server's commands, only these three are ever asked for, and all three only read.
+- **Nothing is changed.** Of the server's commands, only these four are ever asked for, and all four only read.
 - **When the connection is lost the key says OFFLINE** rather than show numbers that may no longer be true, and
   the plugin looks for the server again every five seconds.
 
@@ -250,7 +252,9 @@ in SpecForge until you switch them on there.
   Neither key works with an API key
 - For the SpecForge key: SpecForge with its local server running, which is either the desktop app with
   *Settings › Web access › Serve the web UI in a browser* switched on (and restarted since), or `specforge-serve`.
-  Tested with a build of SpecForge from after 0.30.1
+  Tested with a build of SpecForge from after 0.30.1. **Updated PRs** needs a SpecForge that keeps what you
+  have read where it can be asked for (`get_pull_request_seen`); with an older one that key shows a dash, and
+  the other three work as before
 
 ## Build and link
 
@@ -354,10 +358,7 @@ whatever it was showing:
 - while the server is **`specforge-serve`**, the web UI is opened in your browser;
 - while no server can be reached, the installed app is brought to the front, or started.
 
-A press of **Updated PRs** while it shows a number, that opened one of these, also takes the pull requests for
-seen: the ones the key counted as you pressed, even when the key has left the page by the time SpecForge is in
-front. When nothing could be opened the key shows a warning and keeps its count. A press while the key shows no
-number, as when it starts SpecForge, takes nothing for seen.
+When nothing could be opened the key shows a warning. A press marks nothing as read, on any of the four.
 
 ## Troubleshooting
 
@@ -390,9 +391,12 @@ number, as when it starts SpecForge, takes nothing for seen.
 - **The PR column never shows**, or **Updated PRs and Open PRs show a dash**: SpecForge follows pull requests
   only for the providers switched on under *Settings › Integrations*, and has a list only from one that is signed
   in and has answered. The log says `pull requests: not listed` while it has a list from neither.
-- **Updated PRs stays at 0**: it counts from when the plugin first saw each pull request, so it starts at 0 after
-  every restart of the plugin. The log line `SpecForge: … pull requests: 4 open, 1 waiting, 0 updated` is
-  written each time one of the numbers changes, and each time a SpecForge key comes back into view.
+- **Updated PRs shows a dash while Open PRs shows a number**: this SpecForge does not say what you have read, and
+  the log says `updated not told`. Update SpecForge.
+- **Updated PRs stays at 0**: it counts the pull requests that carry an *Updated* badge in SpecForge's tree. One
+  that SpecForge has not listed there since it appeared has no badge yet, and SpecForge only notes how a pull
+  request looks while its app or its web UI is open. The log line `SpecForge: … pull requests: 4 open, 1 waiting,
+  0 updated` is written each time one of the numbers changes, and each time a SpecForge key comes back into view.
 
 ## Known limitations
 
@@ -455,18 +459,18 @@ number, as when it starts SpecForge, takes nothing for seen.
 - **Open PRs counts what SpecForge lists**, and no more. SpecForge reads at most 50 pull requests per list from
   GitHub, so more than that show as 50; and while one provider is signed out or out of reach and the other is
   not, the key shows the other's alone, with nothing to say that some are missing.
-- **Updated PRs counts by the plugin's own memory, not SpecForge's.** SpecForge remembers what you have seen in
-  the storage of its app, and of each browser its web UI is open in, where nothing outside can read it. So the
-  key and SpecForge's badges disagree in both directions: opening a pull request in SpecForge clears its badge
-  there and leaves the key's count, and pressing the key clears the count and leaves the badges.
-- That memory is not kept across a restart of the plugin, which Stream Deck does when it starts: whatever changed
-  while the plugin was not running is not counted. What changed while no SpecForge key was on a visible page, or
-  while SpecForge was not running, is.
+- **Updated PRs counts what SpecForge has a record for.** SpecForge notes how a pull request looks the first time
+  its tree lists it, in the app or in a browser, and a change is one from then on. With `specforge-serve` and no
+  browser open on it, nothing is noted, and the key stays at 0.
+- The comparison is the plugin's copy of SpecForge's. Should SpecForge come to compare something else, the key
+  and the badges can differ until the plugin follows.
 - A pull request counts as updated by its commits, comments, build and feedback only. A new title or description,
   a change of reviewers that leaves the counts as they were, or a pull request that was merged or closed (it is
   no longer listed) does not show.
-- The SpecForge key has been on a deck, where it read SpecForge's numbers. Active Specs, Updated PRs and Open PRs
-  have not: their numbers were read from a running SpecForge and their images rendered, both outside Stream Deck.
+- The SpecForge key has been on a deck, where it read SpecForge's numbers, and so has Updated PRs, with its
+  earlier count. Counting from SpecForge's record has not: it was run outside Stream Deck, against a SpecForge
+  built with that record, which listed no pull requests, and against an older one, where the log said `5 open,
+  1 waiting, updated not told`. A count above zero has only been seen against the stand-in server of the tests.
   The press was only followed as far as finding out what serves, against a development build.
 
 ## Development

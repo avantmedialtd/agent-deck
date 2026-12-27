@@ -131,6 +131,13 @@ export const SPECFORGE_REQUEST_TIMEOUT_MS = 5_000;
 export const SPECFORGE_MIN_READ_GAP_MS = 1_000;
 
 /**
+ * How long SpecForge's numbers are left to settle after an event before they are read, in milliseconds. A pull
+ * request that changes while it is open in SpecForge is told of twice: that it changed, and a moment later that
+ * it was seen as it is. A reading between the two would count it as updated until the next one.
+ */
+export const SPECFORGE_SETTLE_MS = 250;
+
+/**
  * How often SpecForge's numbers are read when no event asks for it, in milliseconds. The server drops events for
  * a reader that falls behind, and says so to nobody.
  */

@@ -31,8 +31,11 @@ export type SpecForgeSnapshot =
 			/** Open pull requests SpecForge lists: the user's own and those that await their review, each once. */
 			open: number;
 
-			/** Of those, the ones that changed since the user last pressed the key that counts them. */
-			updated: number;
+			/**
+			 * Of those, the ones SpecForge shows as updated: changed since the user last saw them there. Not a
+			 * number when SpecForge does not tell how each looked then, as one does not that is too old to.
+			 */
+			updated: number | undefined;
 
 			/**
 			 * Whether SpecForge has a list of pull requests from any provider. Without one, `open` and `updated`
@@ -167,9 +170,11 @@ export function renderSpecForgeImage(snapshot: SpecForgeSnapshot, face: SpecForg
 				? line(centre, 86, 26, palette.label, "WEB UI") + line(centre, 112, 16, palette.label, "off in Settings")
 				: line(centre, 92, 24, palette.label, "OFFLINE"));
 	} else if (single !== undefined) {
-		// Without a list of pull requests from any provider, how many there are is not zero but unknown.
-		const known = face === "specs" || snapshot.listed;
-		const value = count(face === "specs" ? snapshot.changes : face === "updated" ? snapshot.updated : snapshot.open);
+		// Without a list of pull requests from any provider, how many there are is not zero but unknown; and so
+		// is how many are updated when SpecForge does not tell.
+		const number = face === "specs" ? snapshot.changes : face === "updated" ? snapshot.updated : snapshot.open;
+		const known = (face === "specs" || snapshot.listed) && number !== undefined;
+		const value = count(number);
 		if (known && value > 0) {
 			palette = PALETTE.calm;
 		}
@@ -214,6 +219,6 @@ export function renderSpecForgeImage(snapshot: SpecForgeSnapshot, face: SpecForg
  * @param value The number.
  * @returns The number as a whole one that is not negative; zero when it is not a number at all.
  */
-function count(value: number): number {
-	return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+function count(value: number | undefined): number {
+	return value !== undefined && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
 }

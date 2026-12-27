@@ -93,7 +93,7 @@
 			"Name": "Updated PRs",
 			"UUID": "uk.avantmedia.agent-deck.specforge-updated-prs",
 			"Icon": "imgs/actions/specforge-updated-prs/icon",
-			"Tooltip": "Shows how many of the pull requests SpecForge lists have changed since you last pressed the key. Press to bring SpecForge to the front and take them for seen.",
+			"Tooltip": "Shows how many of the pull requests SpecForge lists it shows as updated: changed since you last read them there. Press to bring SpecForge to the front.",
 			"Controllers": [
 				"Keypad"
 			],

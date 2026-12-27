@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { hasNews, listPullRequests, PullRequestNews, type Signals, signalsOf } from "./pull-requests";
+import { countUpdated, hasNews, listPullRequests, parseBaseline, readBaselines, type Signals, signalsOf } from "./pull-requests";
 
 /** Builds a pull request as SpecForge lists one. */
 function pullRequest(id: number, rest: Record<string, unknown> = {}): Record<string, unknown> {
@@ -62,6 +62,15 @@ describe("listPullRequests", () => {
 		expect(listPullRequests(github([pullRequest(1)], [pullRequest(1, { repoFullName: "Acme/Rockets" })]), undefined).open).toBe(1);
 	});
 
+	it("names a pull request as SpecForge names its baseline: only the ASCII letters lowered", () => {
+		const rows = [pullRequest(7, { repoFullName: "Acme/Rockets.JS" }), pullRequest(8, { repoFullName: "ÄCME/Ünit" })];
+		expect([...listPullRequests(github(rows), bitbucket([pullRequest(9, { repoFullName: "Team/Repo" })])).signals.keys()]).toEqual([
+			"github/acme/rockets.js/7",
+			"github/Äcme/Ünit/8",
+			"bitbucket/team/repo/9",
+		]);
+	});
+
 	it("counts a row that does not say which pull request it is, and never compares it", () => {
 		const rows = [
 			{ id: 1 },
@@ -103,7 +112,14 @@ describe("listPullRequests", () => {
 describe("signalsOf", () => {
 	it("reads the build, the feedback, the head and the number of comments", () => {
 		const row = pullRequest(1, { review: { approvals: 1, changesRequested: 2, pending: 3 }, unresolvedThreads: 4, openTasks: 5, headCommit: "ABC123" });
-		expect(signalsOf(row)).toEqual({ build: "passing", feedback: "1,2,3,4,5", head: "abc123", comments: 3 });
+		expect(signalsOf(row)).toEqual({ build: "passing", feedback: "1,2,3,4,5", head: "ABC123", comments: 3 });
+	});
+
+	it("reads them as SpecForge writes the baseline of the same pull request", () => {
+		// What `updateSignals` in SpecForge makes of this row.
+		const row = pullRequest(1, { review: { approvals: 1, changesRequested: 2, pending: 3 }, unresolvedThreads: 4, openTasks: 5 });
+		expect(parseBaseline("passing:1,2,3,4,5:abc123:2:3")).toEqual(signalsOf(row));
+		expect(parseBaseline("none:0,0,0,0,0:::")).toEqual(signalsOf({ id: 1 }));
 	});
 
 	it("takes a pull request without checks, or with a state nobody has heard of, to have no build", () => {
@@ -146,109 +162,137 @@ describe("hasNews", () => {
 	});
 });
 
-describe("PullRequestNews", () => {
-	it("finds no news in pull requests it is told of for the first time", () => {
-		const news = new PullRequestNews();
-		expect(news.take(listed(pullRequest(1), pullRequest(2)))).toBe(0);
-		expect(news.take(listed(pullRequest(1), pullRequest(2), pullRequest(3, { checks: "failing" })))).toBe(0);
+describe("parseBaseline", () => {
+	it("reads the build, the feedback, the head and the number of comments", () => {
+		expect(parseBaseline("failing:1,0,2,3,4:8D2AE6c0:5:12")).toEqual({ build: "failing", feedback: "1,0,2,3,4", head: "8D2AE6c0", comments: 12 });
 	});
 
-	it("counts the pull requests that differ from how they were first listed", () => {
-		const news = new PullRequestNews();
-		news.take(listed(pullRequest(1), pullRequest(2), pullRequest(3)));
-		expect(news.take(listed(pullRequest(1, { checks: "failing" }), pullRequest(2), pullRequest(3, { comments: 4 })))).toBe(2);
+	it("reads a baseline from before the head and the counts were kept", () => {
+		expect(parseBaseline("pending:0,0,0,0,0")).toEqual({ build: "pending", feedback: "0,0,0,0,0" });
+	});
+
+	it("does not know what the baseline leaves empty", () => {
+		expect(parseBaseline("none:0,0,1,0,0:::")).toEqual({ build: "none", feedback: "0,0,1,0,0" });
+		expect(parseBaseline("passing::abc123:3:")).toEqual({ build: "passing", head: "abc123" });
+		expect(parseBaseline("passing::::4")).toEqual({ build: "passing", comments: 4 });
+		expect(parseBaseline("passing:")).toEqual({ build: "passing" });
+	});
+
+	it("knows a count of zero", () => {
+		expect(parseBaseline("none:0,0,0,0,0:abc:0:0")?.comments).toBe(0);
+	});
+
+	it.each([
+		[""],
+		["passing"],
+		["exploded:0,0,0,0,0"],
+		["passing:0,0,0,0"],
+		["passing:0,0,0,0,0,0"],
+		["passing:0,0,0,0,0:main:1:2"],
+		["passing:0,0,0,0,0:abc:1"],
+		["passing:0,0,0,0,0:abc:1:2:3"],
+		["passing:0,0,0,0,0:abc:-1:2"],
+		[" passing:0,0,0,0,0"],
+		["passing:0,0,0,0,0\n"],
+		[undefined],
+		[null],
+		[7],
+		[["passing:0,0,0,0,0"]],
+	])("reads nothing from what is not a baseline (%j)", (value) => {
+		expect(parseBaseline(value)).toBeUndefined();
+	});
+});
+
+describe("readBaselines", () => {
+	it("reads each pair of a key and a baseline", () => {
+		const baselines = readBaselines([
+			["github/acme/rockets/1", "passing:0,0,1,0,0:abc123:2:3"],
+			["bitbucket/acme/rockets/2", "none:0,0,0,0,0"],
+		]);
+		expect(baselines).toEqual(
+			new Map<string, Signals>([
+				["github/acme/rockets/1", { build: "passing", feedback: "0,0,1,0,0", head: "abc123", comments: 3 }],
+				["bitbucket/acme/rockets/2", { build: "none", feedback: "0,0,0,0,0" }],
+			]),
+		);
+	});
+
+	it("reads an empty list as no baselines, which is not the same as none being told", () => {
+		expect(readBaselines([])).toEqual(new Map());
+	});
+
+	it("leaves out a pair that is not a key and a baseline, and keeps the rest", () => {
+		const baselines = readBaselines([
+			["github/acme/rockets/1", "junk"],
+			[2, "passing:0,0,0,0,0"],
+			["github/acme/rockets/3"],
+			"github/acme/rockets/4",
+			null,
+			{ key: "github/acme/rockets/5", baseline: "passing:0,0,0,0,0" },
+			["github/acme/rockets/6", "passing:0,0,0,0,0"],
+		]);
+		expect([...baselines!.keys()]).toEqual(["github/acme/rockets/6"]);
+	});
+
+	it("takes the last baseline of a key that is listed twice", () => {
+		const baselines = readBaselines([
+			["github/acme/rockets/1", "passing:0,0,0,0,0"],
+			["github/acme/rockets/1", "failing:0,0,0,0,0"],
+		]);
+		expect(baselines!.get("github/acme/rockets/1")!.build).toBe("failing");
+	});
+
+	it.each([[undefined], [null], ["nonsense"], [7], [{}], [{ "github/acme/rockets/1": "passing:0,0,0,0,0" }]])(
+		"is told nothing by an answer that is not a list (%j)",
+		(answer) => {
+			expect(readBaselines(answer)).toBeUndefined();
+		},
+	);
+});
+
+describe("countUpdated", () => {
+	/** The baselines SpecForge would hold after showing these rows. */
+	const seen = (...rows: Record<string, unknown>[]): Map<string, Signals> => new Map(listed(...rows));
+
+	it("counts none while every pull request is as it was last seen", () => {
+		expect(countUpdated(listed(pullRequest(1), pullRequest(2)), seen(pullRequest(1), pullRequest(2)))).toBe(0);
+	});
+
+	it("counts the pull requests that differ from their baseline", () => {
+		const now = listed(pullRequest(1, { checks: "failing" }), pullRequest(2), pullRequest(3, { comments: 4 }));
+		expect(countUpdated(now, seen(pullRequest(1), pullRequest(2), pullRequest(3)))).toBe(2);
 	});
 
 	it("counts a pull request once, however much about it changed", () => {
-		const news = new PullRequestNews();
-		news.take(listed(pullRequest(1)));
-		expect(news.take(listed(pullRequest(1, { checks: "failing", comments: 9, headCommit: "def456" })))).toBe(1);
+		const now = listed(pullRequest(1, { checks: "failing", comments: 9, headCommit: "def456" }));
+		expect(countUpdated(now, seen(pullRequest(1)))).toBe(1);
 	});
 
-	it("keeps counting a pull request until the user has looked, whatever is listed in between", () => {
-		const news = new PullRequestNews();
-		news.take(listed(pullRequest(1)));
-		const changed = listed(pullRequest(1, { comments: 4 }));
-		expect(news.take(changed)).toBe(1);
-		expect(news.take(changed)).toBe(1);
-		expect(news.take(listed(pullRequest(1, { comments: 5 })))).toBe(1);
+	it("does not count a pull request SpecForge has no baseline for: it has not shown it yet", () => {
+		expect(countUpdated(listed(pullRequest(1), pullRequest(2, { checks: "failing" })), seen(pullRequest(1)))).toBe(0);
+		expect(countUpdated(listed(pullRequest(1)), new Map())).toBe(0);
 	});
 
-	it("stops counting a pull request that is again as it was last seen", () => {
-		const news = new PullRequestNews();
-		news.take(listed(pullRequest(1)));
-		expect(news.take(listed(pullRequest(1, { checks: "pending" })))).toBe(1);
-		expect(news.take(listed(pullRequest(1)))).toBe(0);
+	it("counts nothing for a baseline of a pull request that is no longer listed", () => {
+		expect(countUpdated(listed(pullRequest(1)), seen(pullRequest(1), pullRequest(2)))).toBe(0);
+		expect(countUpdated(listed(), seen(pullRequest(1)))).toBe(0);
 	});
 
-	it("counts nothing once the user has looked, until something changes again", () => {
-		const news = new PullRequestNews();
-		news.take(listed(pullRequest(1), pullRequest(2)));
-		const changed = listed(pullRequest(1, { comments: 4 }), pullRequest(2, { checks: "failing" }));
-		expect(news.take(changed)).toBe(2);
-
-		news.acknowledge(changed);
-		expect(news.take(changed)).toBe(0);
-		expect(news.take(listed(pullRequest(1, { comments: 5 }), pullRequest(2, { checks: "failing" })))).toBe(1);
+	it("does not compare what the baseline does not know: SpecForge takes it quietly", () => {
+		// As stored before the head and the counts were kept, or by a view that had read them more recently.
+		const before = new Map<string, Signals>([["github/acme/rockets/1", parseBaseline("passing:0,0,1,0,0")!]]);
+		expect(countUpdated(listed(pullRequest(1, { headCommit: "def456", comments: 9 })), before)).toBe(0);
+		expect(countUpdated(listed(pullRequest(1, { headCommit: "def456", checks: "failing" })), before)).toBe(1);
 	});
 
-	it("remembers a pull request as it was listed, not the list it was given", () => {
-		const news = new PullRequestNews();
-		const signals = listed(pullRequest(1));
-		news.take(signals);
-
-		signals.get("github/acme/rockets/1")!.build = "failing";
-		expect(news.take(signals)).toBe(1);
-
-		news.acknowledge(signals);
-		signals.get("github/acme/rockets/1")!.build = "passing";
-		expect(news.take(signals)).toBe(1);
+	it("tells a head apart by its letters as they are, like SpecForge", () => {
+		const before = new Map<string, Signals>([["github/acme/rockets/1", parseBaseline("passing:0,0,1,0,0:ABC123:2:3")!]]);
+		expect(countUpdated(listed(pullRequest(1, { headCommit: "ABC123" })), before)).toBe(0);
+		expect(countUpdated(listed(pullRequest(1, { headCommit: "abc123" })), before)).toBe(1);
 	});
 
-	it("takes a signal it did not know quietly, and compares it from then on", () => {
-		const news = new PullRequestNews();
-		news.take(listed(pullRequest(1, { headCommit: null, comments: null })));
-		expect(news.take(listed(pullRequest(1)))).toBe(0);
-		expect(news.take(listed(pullRequest(1, { comments: 4 })))).toBe(1);
-		expect(news.take(listed(pullRequest(1, { headCommit: "def456" })))).toBe(1);
-	});
-
-	it("keeps what it knew of a signal the list no longer states when the user looks", () => {
-		const news = new PullRequestNews();
-		news.take(listed(pullRequest(1)));
-		news.acknowledge(listed(pullRequest(1, { comments: null })));
-		expect(news.take(listed(pullRequest(1, { comments: null })))).toBe(0);
-		expect(news.take(listed(pullRequest(1, { comments: 4 })))).toBe(1);
-	});
-
-	it("still knows a pull request that was not listed for a while", () => {
-		const news = new PullRequestNews();
-		news.take(listed(pullRequest(1)));
-		expect(news.take(listed())).toBe(0);
-		expect(news.take(listed(pullRequest(1, { checks: "failing" })))).toBe(1);
-	});
-
-	it("takes the user to have seen only what was listed when they looked", () => {
-		const news = new PullRequestNews();
-		news.take(listed(pullRequest(1), pullRequest(2)));
-		news.acknowledge(listed(pullRequest(1, { comments: 4 })));
-		expect(news.take(listed(pullRequest(1, { comments: 4 }), pullRequest(2, { comments: 4 })))).toBe(1);
-	});
-
-	it("forgets pull requests that are no longer listed once it remembers too many, and none that is listed", () => {
-		const news = new PullRequestNews();
-		const rows = (from: number, to: number, rest = {}): Record<string, unknown>[] =>
-			Array.from({ length: to - from + 1 }, (_, index) => pullRequest(from + index, rest));
-
-		news.take(listed(...rows(1, 512)));
-		// One more than is remembered: the oldest that is not listed goes, and nothing else.
-		news.take(listed(...rows(2, 513)));
-		expect(news.take(listed(...rows(2, 513, { checks: "failing" })))).toBe(512);
-		expect(news.take(listed(pullRequest(1, { checks: "failing" })))).toBe(0);
-
-		// More than fit are listed: all of them are remembered all the same.
-		const many = new PullRequestNews();
-		many.take(listed(...rows(1, 600)));
-		expect(many.take(listed(...rows(1, 600, { checks: "failing" })))).toBe(600);
+	it("finds the baseline of a repository whose name is cased otherwise in the list", () => {
+		const before = new Map<string, Signals>([["github/acme/rockets/1", parseBaseline("failing:0,0,1,0,0:abc123:2:3")!]]);
+		expect(countUpdated(listed(pullRequest(1, { repoFullName: "Acme/Rockets" })), before)).toBe(1);
 	});
 });

@@ -4,7 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { SseParser } from "../opencode/sse";
 import type { SpecForgeSnapshot } from "../render/specforge-image";
 import type { Log } from "../server/hook-server";
-import { listPullRequests, PullRequestNews, type Signals } from "./pull-requests";
+import { countUpdated, listPullRequests, readBaselines } from "./pull-requests";
 import { events, invoke, parseSettings, type ServerSettings, SpecForgeError } from "./service";
 import { waitingOn } from "./waiting";
 
@@ -27,6 +27,12 @@ export type SpecForgeMonitorOptions = {
 
 	/** The least time between two readings of the numbers, in milliseconds, however many events arrive. */
 	minReadGapMs: number;
+
+	/**
+	 * How long the numbers are left to settle after an event before they are read, in milliseconds: SpecForge
+	 * tells that a pull request changed a moment before it tells that the user, who has it open, saw it.
+	 */
+	settleMs: number;
 
 	/** How often the numbers are read when no event asks for it, in milliseconds. */
 	rereadMs: number;
@@ -55,19 +61,19 @@ type Connection = {
 
 	/** Whether a reading has succeeded: until then it is not known that this is SpecForge. */
 	watching: boolean;
-
-	/** The signals of each pull request in the last reading, by key. */
-	listed?: ReadonlyMap<string, Signals>;
 };
 
 /**
  * Keeps a snapshot of what SpecForge counts: the changes in flight, and of the pull requests it lists how many
- * there are, how many wait on the user and how many have changed since the user last looked.
+ * there are, how many wait on the user and how many SpecForge shows as updated: changed since the user last saw
+ * them there. That last number is worked out from the baselines SpecForge keeps, so it follows what is read in
+ * SpecForge, in any of its windows or in a browser, and nothing is remembered here.
  *
  * Nothing has to be installed into SpecForge for this, but its desktop app has to serve its web UI, or its
  * standalone server has to run. That server answers the commands its own web UI asks, and offers a stream of
  * events. The monitor listens to the stream and reads the numbers again whenever something happens, whatever it
- * is: the events are told apart by nobody here, so a new kind of event cannot leave the key behind.
+ * is: the events are told apart by nobody here, so a new kind of event cannot leave the key behind. A pull request
+ * that is read in SpecForge is such an event.
  *
  * It listens only between {@link SpecForgeMonitor.start} and {@link SpecForgeMonitor.stop}, which the key's action
  * calls as its keys appear and disappear. Whenever the connection is lost the snapshot says so, rather than show
@@ -79,12 +85,6 @@ export class SpecForgeMonitor {
 	readonly #listeners = new Set<() => void>();
 	#snapshot: SpecForgeSnapshot = { status: "loading" };
 	#connection?: Connection;
-
-	/**
-	 * How each pull request looked when the user last looked. Kept while the monitor is stopped and while the
-	 * server is out of reach: what changed meanwhile is news all the same.
-	 */
-	readonly #news = new PullRequestNews();
 	#stopping?: AbortController;
 
 	/** Settles when the previous run has wound down, so that a restart never overlaps with it. */
@@ -121,32 +121,6 @@ export class SpecForgeMonitor {
 	subscribe(listener: () => void): () => void {
 		this.#listeners.add(listener);
 		return () => void this.#listeners.delete(listener);
-	}
-
-	/**
-	 * Notes what the user is looking at: every listed pull request as it is now, which is what the keys show.
-	 *
-	 * Seeing it is a second step, for the caller to take once it knows that the user was shown SpecForge. Between
-	 * the two the monitor may be stopped, since the keys can leave the page as SpecForge comes to the front, and a
-	 * pull request may change: the first must not lose the look, and the second was not looked at.
-	 * @returns Takes those pull requests for seen as they were: none of them counts as updated until it changes
-	 * again. Does nothing when no numbers were known at the look.
-	 */
-	look(): () => void {
-		const looked = this.#snapshot.status === "ok" ? this.#connection?.listed : undefined;
-		return () => {
-			if (looked === undefined) {
-				return;
-			}
-
-			this.#news.acknowledge(looked);
-
-			// What is listed by now may differ from what was looked at, so it is counted again.
-			const listed = this.#connection?.listed;
-			if (listed !== undefined && this.#snapshot.status === "ok") {
-				this.#publish({ ...this.#snapshot, updated: this.#news.take(listed) });
-			}
-		};
 	}
 
 	/** Starts watching the server, and keeps looking for it while it is not there. */
@@ -251,7 +225,7 @@ export class SpecForgeMonitor {
 			for await (const chunk of response) {
 				watchdog.refresh();
 				if (parser.push(decoder.decode(chunk, { stream: true })).length > 0) {
-					this.#schedule(connection);
+					this.#schedule(connection, this.#options.settleMs);
 				}
 			}
 		} catch (error) {
@@ -289,8 +263,9 @@ export class SpecForgeMonitor {
 	 * Makes sure the numbers are read after this moment: at once, or as soon as the last reading is long enough
 	 * ago. However many times this is called meanwhile, one reading follows.
 	 * @param connection The connection to read over.
+	 * @param settleMs The least time to wait before the reading, in milliseconds.
 	 */
-	#schedule(connection: Connection): void {
+	#schedule(connection: Connection, settleMs = 0): void {
 		if (this.#connection !== connection || connection.controller.signal.aborted) {
 			return;
 		}
@@ -306,7 +281,7 @@ export class SpecForgeMonitor {
 		}
 
 		const since = connection.lastRead === undefined ? undefined : performance.now() - connection.lastRead;
-		const wait = since === undefined ? 0 : Math.max(0, this.#options.minReadGapMs - since);
+		const wait = Math.max(settleMs, since === undefined ? 0 : this.#options.minReadGapMs - since);
 		connection.timer = setTimeout(() => {
 			connection.timer = undefined;
 			void this.#read(connection);
@@ -329,21 +304,20 @@ export class SpecForgeMonitor {
 		connection.reading = true;
 		connection.lastRead = performance.now();
 		try {
-			const { changes, github, bitbucket } = await this.#ask(connection);
+			const { changes, github, bitbucket, seen } = await this.#ask(connection);
 			if (this.#connection !== connection || connection.controller.signal.aborted) {
 				return;
 			}
 
-			// Only an answer that is taken in may tell what the user has not seen yet.
 			const waiting = waitingOn(github, bitbucket);
 			const { listed, open, signals } = listPullRequests(github, bitbucket);
-			connection.listed = signals;
+			const baselines = readBaselines(seen);
 			const snapshot: SpecForgeSnapshot = {
 				status: "ok",
 				changes,
 				waiting: waiting.reviewRequested + waiting.changesRequested + waiting.failingChecks,
 				open,
-				updated: this.#news.take(signals),
+				updated: baselines && countUpdated(signals, baselines),
 				listed,
 			};
 
@@ -361,25 +335,28 @@ export class SpecForgeMonitor {
 		} finally {
 			connection.reading = false;
 			if (connection.again) {
+				// An event came while this reading was under way.
 				connection.again = false;
-				this.#schedule(connection);
+				this.#schedule(connection, this.#options.settleMs);
 			}
 		}
 	}
 
 	/**
-	 * Asks the server for the number of changes and the lists of pull requests.
+	 * Asks the server for the number of changes, the lists of pull requests and the baselines they are compared
+	 * with.
 	 * @param connection The connection to ask over.
-	 * @returns What it answered; `undefined` for a list it declined to give.
+	 * @returns What it answered; `undefined` for what it declined to give.
 	 * @throws {SpecForgeError} When the server does not say how many changes are in flight.
 	 */
-	async #ask(connection: Connection): Promise<{ changes: number; github: unknown; bitbucket: unknown }> {
+	async #ask(connection: Connection): Promise<{ changes: number; github: unknown; bitbucket: unknown; seen: unknown }> {
 		const ask = (command: string): Promise<unknown> => {
 			const timeout = AbortSignal.timeout(this.#options.requestTimeoutMs);
 			return invoke(connection.port, command, AbortSignal.any([connection.controller.signal, timeout]));
 		};
 
-		// A SpecForge from before it followed pull requests declines these two commands. It still counts changes.
+		// A SpecForge from before it followed pull requests declines the two lists, and one from before it kept its
+		// baselines where they can be asked for declines those. It still counts changes.
 		const optional = async (command: string): Promise<unknown> => {
 			try {
 				return await ask(command);
@@ -392,16 +369,17 @@ export class SpecForgeMonitor {
 			}
 		};
 
-		const [changes, github, bitbucket] = await Promise.all([
+		const [changes, github, bitbucket, seen] = await Promise.all([
 			ask("get_active_count"),
 			optional("get_github_pull_requests"),
 			optional("get_bitbucket_pull_requests"),
+			optional("get_pull_request_seen"),
 		]);
 		if (typeof changes !== "number" || !Number.isInteger(changes) || changes < 0) {
 			throw new SpecForgeError("it did not say how many changes are in flight");
 		}
 
-		return { changes, github, bitbucket };
+		return { changes, github, bitbucket, seen };
 	}
 
 	/**
@@ -416,7 +394,9 @@ export class SpecForgeMonitor {
 		this.#snapshot = snapshot;
 		if (snapshot.status === "ok") {
 			const { changes, waiting, open, updated, listed } = snapshot;
-			const pullRequests = listed ? `${open} open, ${waiting} waiting, ${updated} updated` : "not listed";
+			// Which are updated is SpecForge's to say, and an older one does not.
+			const news = updated === undefined ? "updated not told" : `${updated} updated`;
+			const pullRequests = listed ? `${open} open, ${waiting} waiting, ${news}` : "not listed";
 			this.#options.log.info(`SpecForge: ${changes} in flight; pull requests: ${pullRequests}`);
 		}
 
