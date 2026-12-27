@@ -332,8 +332,46 @@ programs can hold the port at once, one at `127.0.0.1` and one on every address,
 
 **Run against the running SpecForge, outside Stream Deck.** The monitor read `4 in flight, 1 waiting`: SpecForge's
 own count, and its one pull request awaiting review on GitHub, with BitBucket switched off. The stream was held
-across a heartbeat. The lookup at the press found the development build and settled for the web UI. The key has
-not been on a deck, and the press has not been tried against an installed app that serves.
+across a heartbeat. The lookup at the press found the development build and settled for the web UI. The press
+has not been tried against an installed app that serves. The key has since been on a deck, where the plugin's log
+has it reading `6 in flight, 1 waiting`.
+
+**Three more keys, one number each.** Asked for afterwards: a key for the active specs, one for the updated pull
+requests and one for the open ones. They are actions of their own rather than a setting of the SpecForge key, so
+each can be dragged from the list and none needs a property inspector, which the plugin does not have. All four
+draw from one monitor: a switch counts the visible keys of all of them, by the id Stream Deck gives each key, and
+the monitor runs while there is one.
+
+**"Open" is every pull request SpecForge lists.** Its two lists per provider are the user's own open pull
+requests and the open ones that await their review; SpecForge has no wider list to count. A pull request can be
+in both, so rows are told apart by provider, repository and number, the way SpecForge's own
+`pullRequestAddressFor` and `referenceKey` name them. A row that does not say which pull request it is counts,
+and is never compared.
+
+**"Updated" follows SpecForge's badges, with a memory of the plugin's own.** SpecForge marks a pull request as
+updated when its build, its feedback, its head or its number of comments differs from a baseline
+(`pullRequestUpdates.ts`), and the key compares the same signals. The baselines, though, are in the local storage
+of SpecForge's web view (`specforge.prSeen.v1`): the server knows nothing of them, the app's windows share one
+and each browser has its own, and reading WebKit's storage files from outside was not something to build a key
+on. So the
+plugin keeps its own baseline: a pull request is taken as seen when it is first listed, and after that only when
+the Updated PRs key is pressed, since a press is the one moment the plugin knows the user is looking at
+SpecForge. A press that opened nothing takes nothing for seen. SpecForge's `updatedAtUnix` was not used, for the
+reason its own code gives: it moves at a title edit and stands still when a build finishes.
+
+**The look is taken at the press, and counted once SpecForge is open.** Opening takes a moment: `lsof`, `ps`,
+`open`. In it the key can leave the page, as with a profile that follows the frontmost app, which stops the
+monitor; and a pull request can change. So the press notes what was listed, and what is taken for seen afterwards
+is that, whatever the monitor is doing by then. A review found both: a look that was lost with the key, and a
+change nobody had been shown taken for seen.
+
+**No list is not zero.** While SpecForge follows no provider, or neither answers, the two keys that count pull
+requests show a dash. The SpecForge key leaves its PR column out in that case as it always did.
+
+**The new counts, run against the running SpecForge.** `6 in flight; pull requests: 4 open, 1 waiting, 0
+updated`, against three of the user's own and one awaiting review in its GitHub list, all four distinct. No pull
+request changed during the run, so a count of updated ones above zero was only seen against the stand-in server
+of the tests.
 
 ## Stream Deck
 

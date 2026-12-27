@@ -3,7 +3,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { AgentsAction } from "./actions/agents";
-import { SpecForgeAction } from "./actions/specforge";
+import { KeySwitch } from "./actions/key-switch";
+import { ActiveSpecsAction, OpenPullRequestsAction, SpecForgeAction, type SpecForgeKeys, UpdatedPullRequestsAction } from "./actions/specforge";
 import { ChatGptUsageAction, ClaudeUsageAction } from "./actions/usage";
 import {
 	HOOK_PATH,
@@ -120,7 +121,7 @@ streamDeck.actions.registerAction(
 	new ChatGptUsageAction(USAGE_PROVIDERS.chatGpt, usageMonitor("ChatGPT", chatGptUsage(usage)), log.createScope("Usage")),
 );
 
-// SpecForge too is only watched while its key is on the deck: the action starts and stops the monitor.
+// SpecForge too is only watched while one of its keys is on the deck: the actions start and stop the monitor.
 const specForgeLog = log.createScope("SpecForge");
 const specForge = new SpecForgeMonitor({
 	settingsPath: settingsPath(homedir(), SPECFORGE_BUNDLE_ID),
@@ -132,7 +133,21 @@ const specForge = new SpecForgeMonitor({
 	log: specForgeLog,
 });
 
-streamDeck.actions.registerAction(new SpecForgeAction(specForge, (port) => openSpecForge(port, specForgeLog), specForgeLog));
+// Four actions show what the one monitor knows, each its own part of it.
+const specForgeKeys: SpecForgeKeys = {
+	monitor: specForge,
+	keys: new KeySwitch(
+		() => specForge.start(),
+		() => specForge.stop(),
+	),
+	open: (port) => openSpecForge(port, specForgeLog),
+	log: specForgeLog,
+};
+
+streamDeck.actions.registerAction(new SpecForgeAction(specForgeKeys));
+streamDeck.actions.registerAction(new ActiveSpecsAction(specForgeKeys));
+streamDeck.actions.registerAction(new UpdatedPullRequestsAction(specForgeKeys));
+streamDeck.actions.registerAction(new OpenPullRequestsAction(specForgeKeys));
 
 viewers.start();
 server.start();

@@ -4,6 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { SseParser } from "../opencode/sse";
 import type { SpecForgeSnapshot } from "../render/specforge-image";
 import type { Log } from "../server/hook-server";
+import { listPullRequests, PullRequestNews, type Signals } from "./pull-requests";
 import { events, invoke, parseSettings, type ServerSettings, SpecForgeError } from "./service";
 import { waitingOn } from "./waiting";
 
@@ -54,10 +55,14 @@ type Connection = {
 
 	/** Whether a reading has succeeded: until then it is not known that this is SpecForge. */
 	watching: boolean;
+
+	/** The signals of each pull request in the last reading, by key. */
+	listed?: ReadonlyMap<string, Signals>;
 };
 
 /**
- * Keeps a snapshot of what SpecForge counts: the changes in flight, and the pull requests waiting on the user.
+ * Keeps a snapshot of what SpecForge counts: the changes in flight, and of the pull requests it lists how many
+ * there are, how many wait on the user and how many have changed since the user last looked.
  *
  * Nothing has to be installed into SpecForge for this, but its desktop app has to serve its web UI, or its
  * standalone server has to run. That server answers the commands its own web UI asks, and offers a stream of
@@ -74,6 +79,12 @@ export class SpecForgeMonitor {
 	readonly #listeners = new Set<() => void>();
 	#snapshot: SpecForgeSnapshot = { status: "loading" };
 	#connection?: Connection;
+
+	/**
+	 * How each pull request looked when the user last looked. Kept while the monitor is stopped and while the
+	 * server is out of reach: what changed meanwhile is news all the same.
+	 */
+	readonly #news = new PullRequestNews();
 	#stopping?: AbortController;
 
 	/** Settles when the previous run has wound down, so that a restart never overlaps with it. */
@@ -110,6 +121,32 @@ export class SpecForgeMonitor {
 	subscribe(listener: () => void): () => void {
 		this.#listeners.add(listener);
 		return () => void this.#listeners.delete(listener);
+	}
+
+	/**
+	 * Notes what the user is looking at: every listed pull request as it is now, which is what the keys show.
+	 *
+	 * Seeing it is a second step, for the caller to take once it knows that the user was shown SpecForge. Between
+	 * the two the monitor may be stopped, since the keys can leave the page as SpecForge comes to the front, and a
+	 * pull request may change: the first must not lose the look, and the second was not looked at.
+	 * @returns Takes those pull requests for seen as they were: none of them counts as updated until it changes
+	 * again. Does nothing when no numbers were known at the look.
+	 */
+	look(): () => void {
+		const looked = this.#snapshot.status === "ok" ? this.#connection?.listed : undefined;
+		return () => {
+			if (looked === undefined) {
+				return;
+			}
+
+			this.#news.acknowledge(looked);
+
+			// What is listed by now may differ from what was looked at, so it is counted again.
+			const listed = this.#connection?.listed;
+			if (listed !== undefined && this.#snapshot.status === "ok") {
+				this.#publish({ ...this.#snapshot, updated: this.#news.take(listed) });
+			}
+		};
 	}
 
 	/** Starts watching the server, and keeps looking for it while it is not there. */
@@ -292,10 +329,23 @@ export class SpecForgeMonitor {
 		connection.reading = true;
 		connection.lastRead = performance.now();
 		try {
-			const snapshot = await this.#ask(connection);
+			const { changes, github, bitbucket } = await this.#ask(connection);
 			if (this.#connection !== connection || connection.controller.signal.aborted) {
 				return;
 			}
+
+			// Only an answer that is taken in may tell what the user has not seen yet.
+			const waiting = waitingOn(github, bitbucket);
+			const { listed, open, signals } = listPullRequests(github, bitbucket);
+			connection.listed = signals;
+			const snapshot: SpecForgeSnapshot = {
+				status: "ok",
+				changes,
+				waiting: waiting.reviewRequested + waiting.changesRequested + waiting.failingChecks,
+				open,
+				updated: this.#news.take(signals),
+				listed,
+			};
 
 			// Only now is the server being watched: an open stream alone does not make it SpecForge's.
 			connection.watching = true;
@@ -318,12 +368,12 @@ export class SpecForgeMonitor {
 	}
 
 	/**
-	 * Asks the server for the numbers.
+	 * Asks the server for the number of changes and the lists of pull requests.
 	 * @param connection The connection to ask over.
-	 * @returns The snapshot they make.
+	 * @returns What it answered; `undefined` for a list it declined to give.
 	 * @throws {SpecForgeError} When the server does not say how many changes are in flight.
 	 */
-	async #ask(connection: Connection): Promise<SpecForgeSnapshot> {
+	async #ask(connection: Connection): Promise<{ changes: number; github: unknown; bitbucket: unknown }> {
 		const ask = (command: string): Promise<unknown> => {
 			const timeout = AbortSignal.timeout(this.#options.requestTimeoutMs);
 			return invoke(connection.port, command, AbortSignal.any([connection.controller.signal, timeout]));
@@ -351,8 +401,7 @@ export class SpecForgeMonitor {
 			throw new SpecForgeError("it did not say how many changes are in flight");
 		}
 
-		const waiting = waitingOn(github, bitbucket);
-		return { status: "ok", changes, waiting: waiting.reviewRequested + waiting.changesRequested + waiting.failingChecks };
+		return { changes, github, bitbucket };
 	}
 
 	/**
@@ -366,7 +415,9 @@ export class SpecForgeMonitor {
 
 		this.#snapshot = snapshot;
 		if (snapshot.status === "ok") {
-			this.#options.log.info(`SpecForge: ${snapshot.changes} in flight, ${snapshot.waiting} waiting`);
+			const { changes, waiting, open, updated, listed } = snapshot;
+			const pullRequests = listed ? `${open} open, ${waiting} waiting, ${updated} updated` : "not listed";
+			this.#options.log.info(`SpecForge: ${changes} in flight; pull requests: ${pullRequests}`);
 		}
 
 		for (const listener of this.#listeners) {

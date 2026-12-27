@@ -1,12 +1,13 @@
 # Agent Deck
 
-A Stream Deck plugin with four keys:
+A Stream Deck plugin with seven keys:
 
 - **Agents** shows live how many Claude Code and OpenCode sessions on this Mac are running, how many are
   waiting on you, and how many have answered while you were not looking.
 - **Claude Usage** and **ChatGPT Usage** show how much of your 5-hour and weekly usage limits is spent.
 - **SpecForge** shows how many changes [SpecForge](https://github.com/avantmedialtd/specforge) follows are in
   flight, and how many pull requests are waiting on you.
+- **Active Specs**, **Updated PRs** and **Open PRs** each show one of SpecForge's numbers on a key of its own.
 
 ## The Agents key
 
@@ -55,6 +56,32 @@ signed in with. See [Usage](#usage) for where the numbers come from.
 
 Unlike the Agents key, this one does not turn amber as a whole: a pull request waits for days where a prompt waits
 for minutes, and a key that is always lit says nothing.
+
+### One number to a key
+
+Three more keys show one number each, under its name. Put on the deck the ones you want; they share one
+connection to SpecForge with each other and with the SpecForge key, and say **OFFLINE**, **WEB UI off in
+Settings** and the dash as it does.
+
+- **Active Specs** (indigo): the changes in flight, the SPEC number above.
+- **Open PRs** (white): the open pull requests SpecForge lists, which are your own and those that await your
+  review. One that is both counts once.
+- **Updated PRs** (blue): how many of those have changed since you last pressed this key. A pull request has
+  changed when it got new commits, when its number of comments changed, when its build went from one state to
+  another, or when the feedback on it did: approvals, requests for changes, pending reviews, unresolved
+  conversations, open tasks. These are the changes SpecForge puts a badge on. One that is listed for the first
+  time is not counted, and one that has changed counts once, however much has happened to it. SpecForge reports
+  no build and no conversations for BitBucket, so a pull request there counts by its commits, comments, reviews
+  and tasks.
+- **Pressing Updated PRs** while it shows a number brings SpecForge to the front like the others, and takes every
+  pull request for seen as it was when you pressed: the key goes back to 0 until something changes again.
+  Pressing another key leaves its count alone.
+- A key that counts pull requests shows a dash, not a 0, while SpecForge has a list from no provider: none is
+  switched on, or the ones that are, are signed out, out of reach or not read yet. There is nothing to count
+  from.
+
+The count of updated pull requests is the plugin's own, and will not always be the number of badges you see in
+SpecForge: see [Known limitations](#known-limitations).
 
 ## How it works
 
@@ -199,10 +226,12 @@ a local server, and that server answers the plugin the way it answers the web UI
    already holds; asking for them sends nothing to either provider. A burst of events leads to one reading, at
    most one a second, and the numbers are read once a minute anyway.
 3. The lists come with titles, authors and branch names. The plugin counts rows, and neither keeps nor logs
-   anything else.
+   those. To tell which pull requests have changed it remembers, for each, its repository and number, the state
+   of its build, the counts of its reviews, conversations, tasks and comments, and the id of its latest commit;
+   in memory only, never in a file or in the log.
 
-- **Only while the key is on the deck.** Putting the SpecForge key on a visible page is what turns the watching
-  on: without one, SpecForge's settings are not read and nothing is asked.
+- **Only while a key is on the deck.** Putting one of the four SpecForge keys on a visible page is what turns the
+  watching on: without one, SpecForge's settings are not read and nothing is asked.
 - **Nothing is changed.** Of the server's commands, only these three are ever asked for, and all three only read.
 - **When the connection is lost the key says OFFLINE** rather than show numbers that may no longer be true, and
   the plugin looks for the server again every five seconds.
@@ -232,8 +261,8 @@ npm run validate     # streamdeck validate
 npm run link         # streamdeck link: installs the plugin into Stream Deck as a symlink to this folder
 ```
 
-Then drag **Agents**, **Claude Usage**, **ChatGPT Usage** or **SpecForge** from the *Agent Deck* category onto a
-key.
+Then drag **Agents**, **Claude Usage**, **ChatGPT Usage**, **SpecForge**, **Active Specs**, **Updated PRs** or
+**Open PRs** from the *Agent Deck* category onto a key.
 
 `npm run watch` rebuilds on change and restarts the plugin, without type-checking and with source maps;
 `npm run restart` restarts it; `npm run unlink` removes it from Stream Deck.
@@ -314,15 +343,21 @@ or in a terminal. The desktop app shows every session, so while it is running th
 if you were working on it in a terminal. While it is not running, step 1 does not apply: the session is found by
 its working directory, which matches a terminal tab that sits in the directory the session was started in.
 
-### Pressing the SpecForge key
+### Pressing a SpecForge key
 
-SpecForge takes no link that leads to a change or a pull request, so the press goes to whatever it was showing:
+SpecForge takes no link that leads to a change or a pull request, so a press of any of the four keys goes to
+whatever it was showing:
 
 - while a **desktop app** is what serves, that app is brought to the front, and a window that was closed to the
   menu bar comes back. Which app that is, is looked up as you press: the one listening on the port at `127.0.0.1`,
   not another that listens on the same port on every address;
 - while the server is **`specforge-serve`**, the web UI is opened in your browser;
 - while no server can be reached, the installed app is brought to the front, or started.
+
+A press of **Updated PRs** while it shows a number, that opened one of these, also takes the pull requests for
+seen: the ones the key counted as you pressed, even when the key has left the page by the time SpecForge is in
+front. When nothing could be opened the key shows a warning and keeps its count. A press while the key shows no
+number, as when it starts SpecForge, takes nothing for seen.
 
 ## Troubleshooting
 
@@ -352,8 +387,12 @@ SpecForge takes no link that leads to a change or a pull request, so the press g
   give SpecForge another port in its settings), or which of its answers could not be read. `curl -X POST -H 'Content-Type: application/json' -d
   '{"command":"get_active_count"}' http://127.0.0.1:4317/api/invoke` prints the number of changes when the server
   is there.
-- **The PR column never shows**: SpecForge follows pull requests only for the providers switched on under
-  *Settings › Integrations*.
+- **The PR column never shows**, or **Updated PRs and Open PRs show a dash**: SpecForge follows pull requests
+  only for the providers switched on under *Settings › Integrations*, and has a list only from one that is signed
+  in and has answered. The log says `pull requests: not listed` while it has a list from neither.
+- **Updated PRs stays at 0**: it counts from when the plugin first saw each pull request, so it starts at 0 after
+  every restart of the plugin. The log line `SpecForge: … pull requests: 4 open, 1 waiting, 0 updated` is
+  written each time one of the numbers changes, and each time a SpecForge key comes back into view.
 
 ## Known limitations
 
@@ -413,9 +452,22 @@ SpecForge takes no link that leads to a change or a pull request, so the press g
   leaves out: repositories you hid there, and drafts where you hid those.
 - A development build of the SpecForge app is not an application, so a press opens its web UI in the browser
   instead of bringing its window forward.
-- The SpecForge key has not been seen on a deck yet. Its monitor was run against a running SpecForge and its image
-  was rendered, both outside Stream Deck; the press was only followed as far as finding out what serves, against a
-  development build.
+- **Open PRs counts what SpecForge lists**, and no more. SpecForge reads at most 50 pull requests per list from
+  GitHub, so more than that show as 50; and while one provider is signed out or out of reach and the other is
+  not, the key shows the other's alone, with nothing to say that some are missing.
+- **Updated PRs counts by the plugin's own memory, not SpecForge's.** SpecForge remembers what you have seen in
+  the storage of its app, and of each browser its web UI is open in, where nothing outside can read it. So the
+  key and SpecForge's badges disagree in both directions: opening a pull request in SpecForge clears its badge
+  there and leaves the key's count, and pressing the key clears the count and leaves the badges.
+- That memory is not kept across a restart of the plugin, which Stream Deck does when it starts: whatever changed
+  while the plugin was not running is not counted. What changed while no SpecForge key was on a visible page, or
+  while SpecForge was not running, is.
+- A pull request counts as updated by its commits, comments, build and feedback only. A new title or description,
+  a change of reviewers that leaves the counts as they were, or a pull request that was merged or closed (it is
+  no longer listed) does not show.
+- The SpecForge key has been on a deck, where it read SpecForge's numbers. Active Specs, Updated PRs and Open PRs
+  have not: their numbers were read from a running SpecForge and their images rendered, both outside Stream Deck.
+  The press was only followed as far as finding out what serves, against a development build.
 
 ## Development
 
@@ -443,8 +495,10 @@ Every pull request and every push to `main` is tested, built, validated and pack
 | `src/actions/usage.ts`, `src/render/usage-image.ts` | The usage key actions and their image |
 | `src/specforge/specforge-monitor.ts`, `service.ts` | Listening to SpecForge's server and reading its numbers while a key is visible; knows nothing about Stream Deck |
 | `src/specforge/waiting.ts` | Which pull requests wait on you, counted as SpecForge's Dashboard lists them; no I/O |
+| `src/specforge/pull-requests.ts` | How many pull requests are open, and which have changed since you last looked; no I/O |
 | `src/specforge/open.ts` | Bringing SpecForge to the front, in its app or in the browser |
-| `src/actions/specforge.ts`, `src/render/specforge-image.ts` | The SpecForge key action and its image |
+| `src/actions/specforge.ts`, `src/render/specforge-image.ts` | The four SpecForge key actions and their images |
+| `src/actions/key-switch.ts` | Watching while a key of any of several actions is visible |
 | `src/actions/key-painter.ts` | Sending an image to the keys that do not show it yet |
 | `src/focus/focus.ts` | Bringing a session to the front, in a desktop app or in its terminal |
 | `src/hooks/settings.ts`, `scripts/hooks.ts` | Merging the hooks into settings.json, and the script around it |
