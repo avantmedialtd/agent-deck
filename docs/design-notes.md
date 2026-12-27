@@ -230,6 +230,34 @@ Stream Deck scales for the device.
 **The manifest is macOS only**, since finding processes and focusing terminals rely on `ps`, `osascript` and
 `open`.
 
+## Desktop apps
+
+Neither app documents the links it takes. They were read from the applications themselves, Claude 20.3155.1 and
+OpenCode 2.6.7, and no session was waiting in either when this was written, so none of it has been seen working.
+
+**The Claude desktop app has its own session ids.** A session there is `local_<uuid>`, and
+`claude://code/continue?session=` only takes that form; the id Claude Code's hooks report is kept beside it
+(`cliSessionId`) in a file per session under `~/Library/Application Support/Claude/claude-code-sessions/`.
+`claude://resume?session=<Claude Code session id>` needs no lookup: the app goes to its session that holds that
+id. It is for bringing a terminal session into the app, though: given an id the app does not hold, it copies the
+transcript in as a new session, or refuses while the session is at work in a terminal. The link is therefore only
+sent for a session whose process the app started.
+
+**A desktop session is known by its process.** The app runs its own copy of Claude Code, kept under
+`~/Library/Application Support/Claude/claude-code/`, and starts programs through a helper, `disclaimer`. The copy a
+terminal runs sits in a bundle with the same name, `claude.app`, so the application is matched as
+`Claude.app/Contents/MacOS/Claude` to the letter. Claude Code also sets `CLAUDE_CODE_ENTRYPOINT=claude-desktop`
+there; reading it would take a change to the hook command, which every user would have to install again.
+
+**The OpenCode desktop app is asked first.** It is a client of the same service as the terminal UI, so the ids
+are the service's, and `opencode://session?id=` takes one. Nothing says where a session is open: no route lists
+clients. A terminal tab can only be matched by directory, which a shell or another agent's tab in the same
+project matches as well, whereas the app is sure to show the session. The app is not started for it:
+`opencode://` would launch an application nobody was using.
+
+**Links are sent to the application by bundle id** (`open -b`), not to whichever application claimed the scheme.
+The session id is checked before it goes into a link, since it comes from a hook payload or from the service.
+
 ## Local server
 
 **A Unix domain socket, not port 47800.** The brief asked for a server bound to `127.0.0.1:47800`. A loopback

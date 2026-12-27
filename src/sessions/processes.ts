@@ -91,11 +91,45 @@ export async function describeSessionProcess(pid: number): Promise<SessionProces
 }
 
 /**
- * Finds the terminal application a process runs in by walking up its ancestors.
- * @param pid Process id to start from.
- * @returns The terminal, or `undefined` when none of the ancestors is a known terminal.
+ * The application a session's process runs under: a terminal, or the Claude desktop app, which runs Claude Code
+ * sessions of its own.
  */
-export async function findTerminalOf(pid: number): Promise<"iterm" | "wezterm" | undefined> {
+export type Host = "iterm" | "wezterm" | "claude-desktop";
+
+/**
+ * The Claude desktop app's own copy of Claude Code, and the app itself with the helper it starts that copy through.
+ * The second is matched to the letter and to the end: the copy a terminal runs sits in a `claude.app` as well.
+ */
+const CLAUDE_DESKTOP = [
+	/\/Library\/Application Support\/Claude\/claude-code\//,
+	/\/Claude\.app\/Contents\/(?:MacOS\/Claude|Helpers\/disclaimer)$/,
+];
+
+/**
+ * Tells which application a command belongs to.
+ * @param command The executable of a process, as `ps -o comm=` prints it.
+ * @returns The application, or `undefined` when the command is none of the known ones.
+ */
+export function hostOf(command: string): Host | undefined {
+	if (CLAUDE_DESKTOP.some((pattern) => pattern.test(command))) {
+		return "claude-desktop";
+	}
+	if (/iTerm/i.test(command)) {
+		return "iterm";
+	}
+	if (/wezterm/i.test(command)) {
+		return "wezterm";
+	}
+
+	return undefined;
+}
+
+/**
+ * Finds the application a process runs under by walking up from it through its ancestors.
+ * @param pid Process id to start from.
+ * @returns The application, or `undefined` when neither the process nor any ancestor belongs to a known one.
+ */
+export async function findHostOf(pid: number): Promise<Host | undefined> {
 	let current = pid;
 	for (let depth = 0; depth < 20 && current > 1; depth++) {
 		const { ok, stdout } = await run("/bin/ps", ["-o", "ppid=,comm=", "-p", String(current)]);
@@ -104,12 +138,9 @@ export async function findTerminalOf(pid: number): Promise<"iterm" | "wezterm" |
 			return undefined;
 		}
 
-		const command = match[2];
-		if (/iTerm/i.test(command)) {
-			return "iterm";
-		}
-		if (/wezterm/i.test(command)) {
-			return "wezterm";
+		const host = hostOf(match[2]);
+		if (host) {
+			return host;
 		}
 
 		current = Number.parseInt(match[1], 10);

@@ -9,7 +9,7 @@ import { KeyPainter } from "./key-painter";
 
 /**
  * Key that shows how many agent sessions are running and how many are waiting on the user. Pressing it
- * brings the terminal of the session that has waited the longest to the front.
+ * brings the session that has waited the longest to the front, in its terminal or in the desktop app that shows it.
  */
 @action({ UUID: AGENTS_ACTION_UUID })
 export class AgentsAction extends SingletonAction {
@@ -44,7 +44,7 @@ export class AgentsAction extends SingletonAction {
 				await ev.action.showAlert();
 			}
 		} catch (error) {
-			this.#log.error("Failed to focus the terminal", error);
+			this.#log.error("Failed to focus the session", error);
 			await ev.action.showAlert();
 		}
 	}

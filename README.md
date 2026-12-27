@@ -13,7 +13,8 @@ A Stream Deck plugin with three keys:
   server asking for input. The whole key turns amber while any session is waiting. While none is, the column
   is left out and RUN takes the whole key.
 - The key is dim when there are no sessions at all.
-- **Press** the key to bring the terminal of the session that has waited the longest to the front.
+- **Press** the key to bring the session that has waited the longest to the front, in its terminal or in the
+  desktop app that shows it.
 
 Interactive sessions, headless runs (`claude -p`, `opencode run`) and background sessions (`claude --bg`) are all
 counted the same way.
@@ -216,7 +217,14 @@ listening in the plugin's place while it is not running; and `~/.curlrc` and pro
 
 ## Pressing the key
 
-The plugin looks for the session that has been waiting the longest:
+The plugin takes the session that has been waiting the longest. A session that a desktop app shows is opened
+there, by sending the app a link, which also brings the app to the front:
+
+- a Claude Code session that runs in the **Claude desktop app** (its process is one the app started):
+  `claude://resume?session=<session id>`;
+- an OpenCode session, while the **OpenCode desktop app** is running: `opencode://session?id=<session id>`.
+
+If the app does not take the link it is just brought to the front. Any other session is looked for in a terminal:
 
 1. by the tty of the session's Claude Code process, in **iTerm** and in **WezTerm** (using `wezterm cli`), and
    selects that window, tab and pane;
@@ -227,8 +235,10 @@ The plugin looks for the session that has been waiting the longest:
 The first press makes macOS ask whether *Stream Deck* may control *iTerm*; until that is allowed, only step 3
 works. A background session has no terminal tab of its own, so it is matched by working directory, or not at all.
 
-An OpenCode session has no process of its own, so step 1 does not apply to it: it is found by its working
-directory, which matches a terminal tab that sits in the directory the session was started in.
+An OpenCode session has no process of its own, and OpenCode does not say whether one is open in the desktop app
+or in a terminal. The desktop app shows every session, so while it is running the session is opened there, even
+if you were working on it in a terminal. While it is not running, step 1 does not apply: the session is found by
+its working directory, which matches a terminal tab that sits in the directory the session was started in.
 
 ## Troubleshooting
 
@@ -265,6 +275,11 @@ directory, which matches a terminal tab that sits in the directory the session w
   shows as idle even if a background task is still going or a wakeup is still due; it shows as running again when
   that task finishes, or that wakeup fires, and wakes it.
 - WezTerm focusing is implemented but has not been exercised against a running WezTerm.
+- Opening a session in the Claude and OpenCode desktop apps is implemented but has not been exercised against a
+  session waiting in either; nor has it been seen that a session in the Claude desktop app reports through the
+  hooks at all. The links are not documented: they were read from Claude 20.3155.1 and OpenCode 2.6.7 and may
+  change. The plugin cannot tell whether an app found the session it was sent to.
+- Sessions in VS Code, Terminal.app and tmux are not found; the press brings a terminal application to the front.
 - OpenCode sessions started with `--standalone` or `--server` are not seen: they do not run in the background
   service. Idle OpenCode sessions are not listed, so the key is dim when nothing but idle OpenCode sessions exist.
 - OpenCode's event stream gives no guarantees: if the connection drops, the OpenCode counts fall to zero until
@@ -305,7 +320,7 @@ Every pull request and every push to `main` is tested, built, validated and pack
 | `src/usage/usage-monitor.ts` | Reading a provider's usage at intervals while a key is visible; knows nothing about Stream Deck |
 | `src/actions/usage.ts`, `src/render/usage-image.ts` | The usage key actions and their image |
 | `src/actions/key-painter.ts` | Sending an image to the keys that do not show it yet |
-| `src/focus/focus.ts` | Bringing a session's terminal to the front |
+| `src/focus/focus.ts` | Bringing a session to the front, in a desktop app or in its terminal |
 | `src/hooks/settings.ts`, `scripts/hooks.ts` | Merging the hooks into settings.json, and the script around it |
 | `vite.config.ts` | The build: one bundle for Node.js with every dependency in it; the tests share it |
 
