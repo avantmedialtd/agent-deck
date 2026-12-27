@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { AgentsAction } from "./actions/agents";
+import { SpecForgeAction } from "./actions/specforge";
 import { ChatGptUsageAction, ClaudeUsageAction } from "./actions/usage";
 import {
 	HOOK_PATH,
@@ -12,6 +13,12 @@ import {
 	PID_HEADER,
 	REAP_INTERVAL_MS,
 	SOCKET_HOME_PATH,
+	SPECFORGE_BUNDLE_ID,
+	SPECFORGE_MIN_READ_GAP_MS,
+	SPECFORGE_REQUEST_TIMEOUT_MS,
+	SPECFORGE_REREAD_MS,
+	SPECFORGE_RETRY_MS,
+	SPECFORGE_SILENCE_TIMEOUT_MS,
 	STATE_PATH,
 	UNTRACKED_SESSION_TTL_MS,
 	USAGE_BACKOFF_MS,
@@ -29,6 +36,9 @@ import { SessionMonitor } from "./sessions/session-monitor";
 import { SessionStore } from "./sessions/session-store";
 import { shortId } from "./sessions/short-id";
 import { SessionViewers } from "./sessions/viewers";
+import { openSpecForge } from "./specforge/open";
+import { settingsPath } from "./specforge/service";
+import { SpecForgeMonitor } from "./specforge/specforge-monitor";
 import { chatGptUsage } from "./usage/chatgpt";
 import { claudeConfigDir, claudeUsage } from "./usage/claude";
 import type { UsageSource } from "./usage/types";
@@ -109,6 +119,20 @@ streamDeck.actions.registerAction(
 streamDeck.actions.registerAction(
 	new ChatGptUsageAction(USAGE_PROVIDERS.chatGpt, usageMonitor("ChatGPT", chatGptUsage(usage)), log.createScope("Usage")),
 );
+
+// SpecForge too is only watched while its key is on the deck: the action starts and stops the monitor.
+const specForgeLog = log.createScope("SpecForge");
+const specForge = new SpecForgeMonitor({
+	settingsPath: settingsPath(homedir(), SPECFORGE_BUNDLE_ID),
+	retryMs: SPECFORGE_RETRY_MS,
+	silenceTimeoutMs: SPECFORGE_SILENCE_TIMEOUT_MS,
+	requestTimeoutMs: SPECFORGE_REQUEST_TIMEOUT_MS,
+	minReadGapMs: SPECFORGE_MIN_READ_GAP_MS,
+	rereadMs: SPECFORGE_REREAD_MS,
+	log: specForgeLog,
+});
+
+streamDeck.actions.registerAction(new SpecForgeAction(specForge, (port) => openSpecForge(port, specForgeLog), specForgeLog));
 
 viewers.start();
 server.start();

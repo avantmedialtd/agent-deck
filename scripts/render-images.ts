@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 
 import { PLUGIN_UUID, USAGE_PROVIDERS } from "../src/config.ts";
 import { KEY_IMAGE_SIZE, renderKeyImage } from "../src/render/key-image.ts";
+import { renderSpecForgeImage, SPECFORGE_IMAGE_SIZE } from "../src/render/specforge-image.ts";
 import { renderUsageImage, USAGE_IMAGE_SIZE } from "../src/render/usage-image.ts";
 
 const root = join(import.meta.dirname, "..", `${PLUGIN_UUID}.sdPlugin`, "imgs");
@@ -44,6 +45,23 @@ function meters(colour: string): string {
 		`</g>` +
 		`<rect x="3" y="6" width="15" height="6" rx="3" fill="${colour}"/>` +
 		`<rect x="3" y="16" width="9" height="6" rx="3" fill="${colour}"/>`
+	);
+}
+
+/**
+ * Draws the glyph of the SpecForge key, a sheet with a task that is ticked off and one that is not, on a 28-unit
+ * grid.
+ * @param colour Stroke colour.
+ * @returns SVG elements.
+ */
+function sheet(colour: string): string {
+	return (
+		`<g fill="none" stroke="${colour}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">` +
+		`<rect x="5" y="3" width="18" height="22" rx="3"/>` +
+		`<path d="M9 10.5l1.8 1.8 3.2-3.6"/>` +
+		`<path d="M17 10.5h2"/>` +
+		`<path d="M9.5 18h9.5"/>` +
+		`</g>`
 	);
 }
 
@@ -124,3 +142,9 @@ for (const [folder, provider] of [
 	writePng(`actions/${folder}/key.png`, emptyKey, USAGE_IMAGE_SIZE / 2);
 	writePng(`actions/${folder}/key@2x.png`, emptyKey, USAGE_IMAGE_SIZE);
 }
+
+// The SpecForge key, until its server has answered: the column it always has, without a number.
+const unreadKey = renderSpecForgeImage({ status: "loading" });
+writeSvg("actions/specforge/icon.svg", icon(20, sheet));
+writePng("actions/specforge/key.png", unreadKey, SPECFORGE_IMAGE_SIZE / 2);
+writePng("actions/specforge/key@2x.png", unreadKey, SPECFORGE_IMAGE_SIZE);

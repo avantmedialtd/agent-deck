@@ -1,0 +1,149 @@
+/**
+ * Renders the image of the SpecForge key. Loaded directly by Node.js from `scripts/render-images.ts` as well, so it
+ * must stay free of imports and of TypeScript syntax that needs transpiling.
+ */
+
+/** What is known about SpecForge. */
+export type SpecForgeSnapshot =
+	| {
+			/** Nothing has been read yet: SpecForge is not being watched, or is being looked for the first time. */
+			status: "loading";
+	  }
+	| {
+			/** SpecForge's server could not be reached, so nothing is known. */
+			status: "offline";
+
+			/**
+			 * Whether SpecForge's settings say that its desktop app does not serve the web UI, which is where the
+			 * numbers come from: the one thing that has to be switched on by hand.
+			 */
+			webOff: boolean;
+	  }
+	| {
+			status: "ok";
+
+			/** Changes in flight: what the badge in SpecForge's menu bar counts. */
+			changes: number;
+
+			/** Pull requests waiting on the user: the rows of the "Waiting on you" card on SpecForge's Dashboard. */
+			waiting: number;
+	  };
+
+/** Edge of the image in pixels: the high-DPI size of a key. */
+export const SPECFORGE_IMAGE_SIZE = 144;
+
+const PALETTE = {
+	calm: {
+		background: "#0d1117",
+		label: "#8b949e",
+		divider: "#21262d",
+		changes: "#a5b4fc",
+		waiting: "#f5a623",
+		zero: "#4d5661",
+	},
+	/** Nothing is in flight and nothing is waiting, or nothing is known. */
+	dim: {
+		background: "#0d1117",
+		label: "#3b424b",
+		divider: "#161b22",
+		changes: "#3b424b",
+		waiting: "#3b424b",
+		zero: "#3b424b",
+	},
+};
+
+/**
+ * Draws a line of text.
+ * @param x Where the middle of the text sits.
+ * @param y Baseline.
+ * @param fontSize Font size in pixels.
+ * @param fill Colour.
+ * @param content The text; never anything but what this file spells out, or digits.
+ * @returns The SVG element.
+ */
+function line(x: number, y: number, fontSize: number, fill: string, content: string): string {
+	return (
+		`<text x="${x}" y="${y}" text-anchor="middle" font-family="Arial" font-weight="bold" ` +
+		`font-size="${fontSize}" fill="${fill}">${content}</text>`
+	);
+}
+
+/**
+ * Renders the key as an SVG: a column for the changes in flight, and one for the pull requests waiting on the user
+ * when there are any.
+ *
+ * Unlike the Agents key, it does not turn amber as a whole when something is waiting: a pull request waits for
+ * days where a prompt waits for minutes, and a key that is always lit says nothing. The number alone is amber.
+ *
+ * Like the other keys, the drawing sticks to plain shapes and text with explicit coordinates.
+ * @param snapshot What to show.
+ * @returns The SVG document.
+ */
+export function renderSpecForgeImage(snapshot: SpecForgeSnapshot): string {
+	const size = SPECFORGE_IMAGE_SIZE;
+	const centre = size / 2;
+
+	let palette = PALETTE.dim;
+	let body: string;
+	if (snapshot.status === "loading") {
+		// The column that is always there, with a dash where its number will be. Also what Stream Deck shows
+		// before the plugin has drawn anything.
+		body = line(centre, 34, 20, palette.label, "SPEC") + `<rect x="${centre - 16}" y="92" width="32" height="8" fill="${palette.zero}"/>`;
+	} else if (snapshot.status === "offline") {
+		// Something for the user to do is written as legibly as the usage keys write SIGN IN; the rest is dimmed.
+		if (snapshot.webOff) {
+			palette = PALETTE.calm;
+		}
+
+		// Says what the key is, since there are no columns to tell it by, and why it shows nothing.
+		body =
+			line(centre, 24, 18, palette.label, "SPECFORGE") +
+			(snapshot.webOff
+				? line(centre, 86, 26, palette.label, "WEB UI") + line(centre, 112, 16, palette.label, "off in Settings")
+				: line(centre, 92, 24, palette.label, "OFFLINE"));
+	} else {
+		const changes = count(snapshot.changes);
+		const waiting = count(snapshot.waiting);
+		if (changes > 0 || waiting > 0) {
+			palette = PALETTE.calm;
+		}
+
+		// A column with nothing to say is left out, and SPEC takes the whole key.
+		const columns: [label: string, value: number, colour: string][] = [["SPEC", changes, palette.changes]];
+		if (waiting > 0) {
+			columns.push(["PR", waiting, palette.waiting]);
+		}
+
+		const width = size / columns.length;
+		body = columns
+			.map(([label, value, colour], index) => {
+				const x = width * (index + 0.5);
+				const text = value > 99 ? "99+" : String(value);
+				const fontSize = [76, 58, 40][text.length - 1];
+				// Keep the digits optically centred in the space below the label, whatever their size.
+				const baseline = 86 + Math.round(fontSize * 0.36);
+				return line(x, 34, 20, palette.label, label) + line(x, baseline, fontSize, value === 0 ? palette.zero : colour, text);
+			})
+			.join("");
+		if (columns.length > 1) {
+			body = `<rect x="${width - 1}" y="18" width="2" height="${size - 36}" fill="${palette.divider}"/>` + body;
+		}
+	}
+
+	return (
+		`<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">` +
+		`<rect width="${size}" height="${size}" fill="${palette.background}"/>` +
+		body +
+		`</svg>`
+	);
+}
+
+/**
+ * Reads a number as a count. The numbers come from SpecForge's answers, and one that is not a count must not end
+ * up in the drawing.
+ * @param value The number.
+ * @returns The number as a whole one that is not negative; zero when it is not a number at all.
+ */
+function count(value: number): number {
+	return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+}

@@ -247,6 +247,94 @@ readers had been run against both endpoints from a terminal before. Whether macO
 read the Keychain item was not recorded; a prompt that goes unanswered shows as a dimmed key or **NO DATA**, not as
 **SIGN IN**.
 
+## SpecForge
+
+The brief was to add SpecForge support. [SpecForge](https://github.com/avantmedialtd/specforge) follows OpenSpec
+changes and pull requests across repositories; it was read at its `master` of 27 December 2026, a few commits past
+0.30.1, and a development build of it was running. This is what was made of the brief, and what was found.
+
+**A key of its own, with SpecForge's own two numbers.** SpecForge already says what it wants noticed: the badge
+on its menu-bar icon counts the changes in flight, and its Dashboard has a card called *Waiting on you*. The key
+shows those two. Its usage gauges are on the usage keys already, and it knows nothing about agent sessions, so
+there was nothing to add to the Agents key.
+
+**There is no file to read the numbers from.** SpecForge's configuration directory holds its settings, the list
+of workspaces and the review progress. The counts are worked out in the running app, from a cache its file
+watcher keeps, and the pull requests are fetched with credentials SpecForge keeps to itself. Counting changes here would mean
+doing again what SpecForge does to tell one change in three worktrees from three changes, and would still not
+give the pull requests. So the plugin asks SpecForge.
+
+**What it asks is the web UI's back end, not an interface for others.** The desktop app can serve its web UI at
+`127.0.0.1:4317`, a setting that is off by default and counts when the app starts; `specforge-serve` is the same
+server on its own. It has two routes: `POST /api/invoke` with `{"command": ...}`, which mirrors the calls the
+app's own window makes, and `GET /api/events`, a stream of server-sent events. Seen against the running build:
+`get_active_count` answered `4`; a command it does not know was answered `422` with `{"error":"unknown command:
+..."}`; a `Host` that is not a loopback name was answered `403`; the stream opened with its headers, sent no event
+to greet, and a `:` comment every 15 seconds. Nothing promises that any of this stays.
+
+**No password, so no check of who is listening.** OpenCode's service is sent a password, which is why the plugin
+first makes sure with `lsof` that the registered process is the one listening. SpecForge's server asks for
+nothing: it trusts whatever reaches it on the loopback interface under a loopback host name, as long as no
+`Origin` says a web page sent it. The plugin sends no `Origin`, no credentials and nothing about the user, so a
+program that took the port could do no more than make the key show wrong numbers. 4317 is also the port an
+OpenTelemetry collector listens on by default. A collector speaks gRPC, and its answer fails as one that is not
+HTTP/1.1; a web server answers, but not with a stream of events. Both are taken for another program's, and nothing
+further is asked of either.
+
+**Every event leads to a reading; none is told apart.** SpecForge recounts its badge on every event of its cache
+but the two about pull requests, and the lists of pull requests change on events of their own, and on others when
+a repository or its drafts are hidden. A list here of which events matter would be out of date with the next
+SpecForge. So any event makes the plugin read all three numbers, and a burst of events, which is what an agent
+editing files produces, makes it read once: no sooner than a second after the last reading, and once more when
+something happened while a reading was under way. The server also drops events for a reader that has fallen
+behind, without saying so, which is what the reading once a minute is for.
+
+**The pull-request commands may be declined.** They are asked for separately from the count, and a `422` for one
+of them counts as an empty list: a SpecForge from before it followed pull requests still shows its changes. Any
+other failure ends the connection, and the key says **OFFLINE** until a whole reading succeeds again: numbers of
+which one may be stale are not shown.
+
+**The waiting count is the Dashboard card's, row for row.** `waiting.ts` follows SpecForge's `reviewQueue.ts`:
+every pull request that awaits the user's review, and of the user's own those with changes requested, or else
+with failing checks. Only a list whose status is `ok` counts, kept from an earlier refresh or not. `disabled` is
+what a provider reads both when it is off and before its first poll, and counts for nothing either way.
+
+**The key does not turn amber.** On the Agents key amber means that work stands still until you answer, and the
+whole key takes the colour. A pull request that awaits review does so for days; a key lit for days says nothing,
+and would take from the one next to it. The number is amber and the key stays dark. The column is called **PR**,
+not **WAIT**, so that the two keys do not use one word for two things.
+
+**The key is the switch**, as with the usage keys: SpecForge is watched while its key is visible, and neither its
+settings nor its server are touched otherwise.
+
+**Nothing known yet is not OFFLINE.** Stream Deck reports a key as gone when its page is left, so paging back
+starts the watching again, and the key is drawn before the server has answered. The numbers from before the page
+was left are not shown, since nobody watched meanwhile. Drawing **OFFLINE** there would call a server out of reach
+that answers a few milliseconds later, at every turn of the page. So there is a state for it, a dash where the
+number will be, which is also the image Stream Deck shows before the plugin has drawn anything. **OFFLINE** is
+only said once an attempt has failed, and is then kept between attempts.
+
+**WEB UI off in Settings is a guess, said only when it is a safe one.** That the setting is off is read from the
+settings file, and only said when nothing listens on the port either: `specforge-serve` serves whatever the
+setting says. The file is read for the port and that flag, and for nothing else.
+
+**SpecForge takes no link.** It registers no URL scheme, so the press cannot lead to a change or a pull request;
+it brings SpecForge forward. Its app shows its main window again when macOS tells it that it was reopened with no
+window visible, which is what `open` does, so a window closed to the menu bar comes back.
+
+**Which program serves is looked up at the press.** The installed app, a second copy of it, a development build
+and `specforge-serve` all serve on the same port, and SpecForge's own notes say that two of them on one
+configuration directory write over each other in places. `open -b` would start the installed app next to whatever
+serves. So `lsof` names the process that listens, `ps` its executable, and the application bundle that executable
+is the program of is what gets opened; when it is the program of none, the web UI is opened in the browser. Two
+programs can hold the port at once, one at `127.0.0.1` and one on every address, as a container that publishes
+4317 does; what the plugin sends goes to the first, so the second is only considered when there is no first.
+
+**Run against the running SpecForge, outside Stream Deck.** The monitor read `4 in flight, 1 waiting`: SpecForge's
+own count, and its one pull request awaiting review on GitHub, with BitBucket switched off. The stream was held
+across a heartbeat. The lookup at the press found the development build and settled for the web UI. The key has
+not been on a deck, and the press has not been tried against an installed app that serves.
+
 ## Stream Deck
 
 **Node.js 24.** The docs require Node.js 24 or later for development, and the manifest's `Nodejs.Version`

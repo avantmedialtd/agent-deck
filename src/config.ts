@@ -17,6 +17,9 @@ export const CLAUDE_USAGE_ACTION_UUID = `${PLUGIN_UUID}.claude-usage`;
 /** Unique identifier of the "ChatGPT Usage" key action; must match the action `UUID` in the manifest. */
 export const CHATGPT_USAGE_ACTION_UUID = `${PLUGIN_UUID}.chatgpt-usage`;
 
+/** Unique identifier of the "SpecForge" key action; must match the action `UUID` in the manifest. */
+export const SPECFORGE_ACTION_UUID = `${PLUGIN_UUID}.specforge`;
+
 /** How each usage key names its provider: its heading, and the program to sign in with. */
 export const USAGE_PROVIDERS = {
 	claude: { title: "CLAUDE", signInWith: "Claude Code" },
@@ -96,3 +99,30 @@ export const USAGE_REQUEST_TIMEOUT_MS = 15_000;
  * countdown of a used-up window move with the clock.
  */
 export const USAGE_REDRAW_MS = 30_000;
+
+/** Bundle id of the SpecForge desktop app, which also names its configuration directory. */
+export const SPECFORGE_BUNDLE_ID = "com.avantmedia.specforge";
+
+/** Delay before looking for SpecForge's server again after it could not be reached, in milliseconds. */
+export const SPECFORGE_RETRY_MS = 5_000;
+
+/**
+ * How long SpecForge's event stream may stay silent before the connection is taken for dead, in milliseconds. The
+ * server sends a heartbeat every 15 seconds; this allows for one of them to go missing and the next to be late.
+ */
+export const SPECFORGE_SILENCE_TIMEOUT_MS = 45_000;
+
+/** Time limit of each question the plugin asks SpecForge's server, in milliseconds. */
+export const SPECFORGE_REQUEST_TIMEOUT_MS = 5_000;
+
+/**
+ * The least time between two readings of SpecForge's numbers, in milliseconds, however many events arrive: a
+ * burst of file changes is one event after another.
+ */
+export const SPECFORGE_MIN_READ_GAP_MS = 1_000;
+
+/**
+ * How often SpecForge's numbers are read when no event asks for it, in milliseconds. The server drops events for
+ * a reader that falls behind, and says so to nobody.
+ */
+export const SPECFORGE_REREAD_MS = 60_000;

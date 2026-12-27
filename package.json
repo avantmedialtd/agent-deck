@@ -2,7 +2,7 @@
 	"name": "agent-deck",
 	"version": "0.1.0",
 	"private": true,
-	"description": "Stream Deck keys that show how many Claude Code and OpenCode sessions are running and how many are waiting on you, and how much of your Claude and ChatGPT usage limits is spent.",
+	"description": "Stream Deck keys that show how many Claude Code and OpenCode sessions are running and how many are waiting on you, how much of your Claude and ChatGPT usage limits is spent, and how many changes and pull requests SpecForge has for you.",
 	"license": "MIT",
 	"type": "module",
 	"engines": {
