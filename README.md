@@ -10,8 +10,8 @@ A Stream Deck plugin with three keys:
 
 - **RUN** (green): sessions with a turn in progress.
 - **WAIT** (amber): sessions blocked on you: a permission prompt, a question, a plan to approve, or an MCP
-  server asking for input. The whole key turns amber while any session is waiting, and the count is left out
-  while none is.
+  server asking for input. The whole key turns amber while any session is waiting. While none is, the column
+  is left out and RUN takes the whole key.
 - The key is dim when there are no sessions at all.
 - **Press** the key to bring the terminal of the session that has waited the longest to the front.
 

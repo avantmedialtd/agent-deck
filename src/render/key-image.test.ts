@@ -40,13 +40,25 @@ describe("renderKeyImage", () => {
 		const none = renderKeyImage({ running: 0, waiting: 0, total: 0 });
 		const idleOnly = renderKeyImage({ running: 0, waiting: 0, total: 2 });
 		expect(none).not.toBe(idleOnly);
-		expect(texts(none)).toEqual(["RUN", "0", "WAIT"]);
+		expect(texts(none)).toEqual(["RUN", "0"]);
 	});
 
-	it("leaves the waiting count out when no session is waiting", () => {
-		expect(texts(renderKeyImage({ running: 2, waiting: 0, total: 2 }))).toEqual(["RUN", "2", "WAIT"]);
-		expect(texts(renderKeyImage({ running: 0, waiting: 0, total: 2 }))).toEqual(["RUN", "0", "WAIT"]);
-		expect(texts(renderKeyImage({ running: 0, waiting: 2, total: 2 }))).toEqual(["RUN", "0", "WAIT", "2"]);
+	it("drops the WAIT column when no session is waiting, and centres RUN on the key", () => {
+		const calm = renderKeyImage({ running: 2, waiting: 0, total: 2 });
+		expect(texts(calm)).toEqual(["RUN", "2"]);
+		expect(calm).not.toContain(`x="36"`);
+		expect(calm.match(/<text x="72"/g)).toHaveLength(2);
+		// The divider goes with the column.
+		expect(calm.match(/<rect /g)).toHaveLength(1);
+		expect(texts(renderKeyImage({ running: 0, waiting: 0, total: 2 }))).toEqual(["RUN", "0"]);
+	});
+
+	it("draws both columns and the divider once a session is waiting", () => {
+		const alert = renderKeyImage({ running: 0, waiting: 2, total: 2 });
+		expect(texts(alert)).toEqual(["RUN", "0", "WAIT", "2"]);
+		expect(alert).toContain(`<text x="36"`);
+		expect(alert).toContain(`<text x="108"`);
+		expect(alert.match(/<rect /g)).toHaveLength(2);
 	});
 
 	it("shrinks large numbers to fit and caps them", () => {
