@@ -40,7 +40,13 @@ describe("renderKeyImage", () => {
 		const none = renderKeyImage({ running: 0, waiting: 0, total: 0 });
 		const idleOnly = renderKeyImage({ running: 0, waiting: 0, total: 2 });
 		expect(none).not.toBe(idleOnly);
-		expect(texts(none)).toEqual(["RUN", "0", "WAIT", "0"]);
+		expect(texts(none)).toEqual(["RUN", "0", "WAIT"]);
+	});
+
+	it("leaves the waiting count out when no session is waiting", () => {
+		expect(texts(renderKeyImage({ running: 2, waiting: 0, total: 2 }))).toEqual(["RUN", "2", "WAIT"]);
+		expect(texts(renderKeyImage({ running: 0, waiting: 0, total: 2 }))).toEqual(["RUN", "0", "WAIT"]);
+		expect(texts(renderKeyImage({ running: 0, waiting: 2, total: 2 }))).toEqual(["RUN", "0", "WAIT", "2"]);
 	});
 
 	it("shrinks large numbers to fit and caps them", () => {

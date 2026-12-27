@@ -8,7 +8,7 @@ export type KeyCounts = {
 	/** Sessions with a turn in progress. */
 	running: number;
 
-	/** Sessions blocked on the user. */
+	/** Sessions blocked on the user. Not drawn when zero. */
 	waiting: number;
 
 	/** Sessions of any state. */
@@ -43,14 +43,20 @@ export function renderKeyImage(counts: KeyCounts): string {
 	const size = KEY_IMAGE_SIZE;
 	const half = size / 2;
 
-	const column = (centre: number, label: string, value: number, colour: string): string => {
+	const column = (centre: number, label: string, value: number, colour: string, hideZero = false): string => {
+		const heading =
+			`<text x="${centre}" y="34" text-anchor="middle" font-family="Arial" font-weight="bold" font-size="20" ` +
+			`fill="${palette.label}">${label}</text>`;
+		if (value === 0 && hideZero) {
+			return heading;
+		}
+
 		const text = value > 99 ? "99+" : String(value);
 		const fontSize = text.length === 1 ? 76 : text.length === 2 ? 58 : 40;
 		// Keep the digits optically centred in the space below the label, whatever their size.
 		const baseline = 86 + Math.round(fontSize * 0.36);
 		return (
-			`<text x="${centre}" y="34" text-anchor="middle" font-family="Arial" font-weight="bold" font-size="20" ` +
-			`fill="${palette.label}">${label}</text>` +
+			heading +
 			`<text x="${centre}" y="${baseline}" text-anchor="middle" font-family="Arial" font-weight="bold" ` +
 			`font-size="${fontSize}" fill="${value === 0 ? palette.zero : colour}">${text}</text>`
 		);
@@ -61,7 +67,8 @@ export function renderKeyImage(counts: KeyCounts): string {
 		`<rect width="${size}" height="${size}" fill="${palette.background}"/>` +
 		`<rect x="${half - 1}" y="18" width="2" height="${size - 36}" fill="${palette.divider}"/>` +
 		column(half / 2, "RUN", counts.running, palette.running) +
-		column(half + half / 2, "WAIT", counts.waiting, palette.waiting) +
+		// Nobody waiting needs no number: the column stays empty until a session is.
+		column(half + half / 2, "WAIT", counts.waiting, palette.waiting, true) +
 		`</svg>`
 	);
 }
