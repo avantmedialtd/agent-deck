@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { describeProcesses, describeSessionProcess, run } from "./processes";
+import { describeProcesses, describeSessionProcess, findHostOf, hostOf, run } from "./processes";
 
 /** Finds a pid that no process has: `ps` rejects out-of-range ids outright, so it must be a plausible one. */
 function unusedPid(): number {
@@ -52,6 +52,47 @@ describe("describeSessionProcess", () => {
 
 	it("rejects a pid that does not exist", async () => {
 		expect(await describeSessionProcess(unusedPid())).toBeUndefined();
+	});
+});
+
+describe("hostOf", () => {
+	const HOME = "/Users/someone";
+
+	it("knows the Claude desktop app by its own copy of Claude Code", () => {
+		const command = `${HOME}/Library/Application Support/Claude/claude-code/2.1.358/2e91923ba1d1/claude.app/Contents/MacOS/claude`;
+		expect(hostOf(command)).toBe("claude-desktop");
+	});
+
+	it("knows the Claude desktop app by itself and by the helper it starts programs through", () => {
+		expect(hostOf("/Applications/Claude.app/Contents/MacOS/Claude")).toBe("claude-desktop");
+		expect(hostOf("/Applications/Claude.app/Contents/Helpers/disclaimer")).toBe("claude-desktop");
+		expect(hostOf(`${HOME}/Applications/Claude.app/Contents/MacOS/Claude`)).toBe("claude-desktop");
+	});
+
+	it("does not take Claude Code in a terminal for the desktop app", () => {
+		// The copy a terminal runs sits in a `claude.app` too, and differs from the desktop app's by its case alone.
+		const command = `${HOME}/.local/share/claude/versions/bundles/2.1.358@2e91923ba1d1.5504ecad/claude.app/Contents/MacOS/claude`;
+		for (const terminal of ["claude", "claude bg-spare", "claude bg-pty-host", `${HOME}/.local/bin/claude`, command]) {
+			expect(hostOf(terminal)).toBeUndefined();
+		}
+	});
+
+	it("knows the terminals", () => {
+		expect(hostOf("/Applications/iTerm.app/Contents/MacOS/iTerm2")).toBe("iterm");
+		expect(hostOf(`${HOME}/Library/Application Support/iTerm2/iTermServer-3.7.7`)).toBe("iterm");
+		expect(hostOf("/Applications/WezTerm.app/Contents/MacOS/wezterm-gui")).toBe("wezterm");
+	});
+
+	it("knows nothing else", () => {
+		for (const command of ["-zsh", "/usr/bin/login", "/sbin/launchd", "/Applications/OpenCode.app/Contents/MacOS/OpenCode", ""]) {
+			expect(hostOf(command)).toBeUndefined();
+		}
+	});
+});
+
+describe("findHostOf", () => {
+	it("finds nothing for a process that does not exist", async () => {
+		expect(await findHostOf(unusedPid())).toBeUndefined();
 	});
 });
 
