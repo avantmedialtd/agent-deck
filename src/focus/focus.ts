@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 
+import { ITERM_BUNDLE_ID } from "../config";
 import type { Log } from "../server/hook-server";
 import { findHostOf, type Host, run } from "../sessions/processes";
 import { shortId } from "../sessions/short-id";
@@ -54,7 +55,6 @@ const OPENCODE_DESKTOP: DesktopApp = {
 /** Name of the OpenCode desktop app's process. */
 const OPENCODE_DESKTOP_PROCESS = "OpenCode";
 
-const ITERM_BUNDLE_ID = "com.googlecode.iterm2";
 const WEZTERM_BUNDLE_ID = "com.github.wez.wezterm";
 const WEZTERM_CLI = "/Applications/WezTerm.app/Contents/MacOS/wezterm";
 

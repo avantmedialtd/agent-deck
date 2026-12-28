@@ -1,9 +1,11 @@
 # Agent Deck
 
-A Stream Deck plugin with seven keys:
+A Stream Deck plugin with eight keys:
 
 - **Agents** shows live how many Claude Code and OpenCode sessions on this Mac are running, how many are
   waiting on you, and how many have answered while you were not looking.
+- **iTerm Tab** shows one tab of iTerm: its title, and whether the agent in it is working, waiting on you, done
+  or idle. A row of them is a board of your tabs.
 - **Claude Usage** and **ChatGPT Usage** show how much of your 5-hour and weekly usage limits is spent.
 - **SpecForge** shows how many changes [SpecForge](https://github.com/avantmedialtd/specforge) follows are in
   flight, and how many pull requests are waiting on you.
@@ -23,6 +25,40 @@ A Stream Deck plugin with seven keys:
 
 Interactive sessions, headless runs (`claude -p`, `opencode run`) and background sessions (`claude --bg`) are all
 counted the same way.
+
+## The iTerm Tab keys
+
+Each key shows one tab of iTerm: the tab's title, and under it the status iTerm itself shows under that title in
+its tab bar, which Claude Code and OpenCode report there about themselves.
+
+- **WORKING** (green): the agent in the tab is at work.
+- **WAITING** (the whole key amber): it is blocked on you.
+- **DONE** (a blue band): it has finished, and iTerm still marks the tab so.
+- **ERROR** (a red band): it has failed.
+- **IDLE** (grey, with the title dimmed): nothing is going on.
+- Any other status, which a program or a trigger of your own may set, is written as it is.
+
+A status that wants you is filled in, and one that wants nothing is only written. The colours are those of the
+Agents key, not iTerm's, which writes *working* in orange: on this deck amber means that something waits on you,
+and a row of keys that are amber most of the day would take that away.
+
+- **Which key shows which tab.** No key is tied to a tab. The iTerm Tab keys on the visible page show, in reading
+  order (row by row, and from left to right), the tabs that have a status, in the order of the tab bar; with
+  several windows, the windows in the order they were opened in. Put four keys in a row and they are the first
+  four such tabs. A tab that says nothing about itself, a shell for one, is passed over and takes up no key. A key
+  that is left without a tab shows a dimmed dash.
+- **The title** is the tab's, without the name of the program iTerm puts after it in brackets. It is written as
+  large as it fits, broken between words where it can be, and cut off with an ellipsis after four lines.
+- **A tab with several panes** shows the most urgent status any of them has: waiting, then done, error, working,
+  idle, which is the order iTerm's own Session Status tool sorts by.
+- **Press** a key to bring its tab to the front: the window, the tab, and the pane the status is of. A key without
+  a tab brings iTerm to the front.
+- **NO ACCESS, allow in Settings** means that macOS does not let Stream Deck control iTerm: see
+  [Troubleshooting](#troubleshooting). **NO DATA** means that iTerm could not be asked for another reason.
+
+The statuses are iTerm's own, so these keys know them for a tab whatever runs in it, and know nothing of a
+session that is not in an iTerm tab; the Agents key counts sessions wherever they run. See [iTerm](#iterm) for
+where the statuses come from.
 
 ## The usage keys
 
@@ -181,6 +217,32 @@ session shows as running while a subagent works, and as waiting while a subagent
 An OpenCode session is only listed while it is running or waiting. OpenCode keeps every session forever and does
 not say whether one is open in a terminal, so an idle one cannot be told from one that was finished weeks ago.
 
+### iTerm
+
+```
+iTerm ◀──asked once a second── a script that stays ──reports──▶ plugin ──▶ key images
+```
+
+Nothing is installed into iTerm, and nothing is changed in either agent's settings. iTerm keeps a status per
+session, the one its tab bar and its *Session Status* tool show: a program reports it through a control sequence
+(OSC 7501, or iTerm's own OSC 21337), and Claude Code and OpenCode do. Scripts can read it as the session's
+`status` variable.
+
+1. iTerm tells nobody when a status changes, so it has to be asked. The plugin starts one `osascript` that stays
+   and asks once a second: for each window the titles of its tabs and the ids of their sessions, and for each
+   session its status. Starting a script per reading would cost several times as much; this way the keys take
+   under one percent of a processor core.
+2. From each reading the plugin keeps the tabs that have a status: title, status, and the id of the session to go
+   to at a press. The titles are drawn on the keys; they are not logged, and what a reading held is gone with the
+   next one. What is on screen in a tab is never read.
+3. When the script ends or goes silent, the keys say **NO DATA** rather than show what may no longer be true, and
+   the script is started again after five seconds, then ten, up to a minute.
+
+- **Only while a key is on the deck.** Putting an iTerm Tab key on a visible page is what turns the asking on:
+  without one, no script runs.
+- **iTerm is never started to be asked.** While it is not running the keys show their dash.
+- **Nothing is changed in iTerm** until a key is pressed, which selects a tab.
+
 ### Usage
 
 ```
@@ -248,6 +310,8 @@ in SpecForge until you switch them on there.
 - Claude Code 2.1.335 or later; older versions do not know the `Interrupt` hook event and warn about it
 - OpenCode 2 with its background service, which is how it runs unless started with `--standalone` or `--server`;
   tested with 2.6.6. OpenCode 1 is not supported
+- For the iTerm Tab keys: an iTerm that keeps a status per session; tested with 3.7.7. Stream Deck has to be
+  allowed to control iTerm, which macOS asks about the first time, as it does at a press of the Agents key
 - For the usage keys: Claude Code signed in with a Claude subscription, and the Codex CLI signed in with ChatGPT.
   Neither key works with an API key
 - For the SpecForge key: SpecForge with its local server running, which is either the desktop app with
@@ -266,15 +330,15 @@ npm run validate     # streamdeck validate
 npm run link         # streamdeck link: installs the plugin into Stream Deck as a symlink to this folder
 ```
 
-Then drag **Agents**, **Claude Usage**, **ChatGPT Usage**, **SpecForge**, **Active Specs**, **Updated PRs** or
-**Open PRs** from the *Agent Deck* category onto a key.
+Then drag **Agents**, **iTerm Tab**, **Claude Usage**, **ChatGPT Usage**, **SpecForge**, **Active Specs**,
+**Updated PRs** or **Open PRs** from the *Agent Deck* category onto a key.
 
 `npm run watch` rebuilds on change and restarts the plugin, without type-checking and with source maps;
 `npm run restart` restarts it; `npm run unlink` removes it from Stream Deck.
 
 ## Install the hooks
 
-OpenCode and the usage keys need no setup, and SpecForge only that it serves its web UI (see
+OpenCode, the iTerm Tab keys and the usage keys need no setup, and SpecForge only that it serves its web UI (see
 [Requirements](#requirements)). For Claude Code, the Agents key stays at zero until it is told to report its
 events.
 
@@ -374,6 +438,15 @@ When nothing could be opened the key shows a warning. A press marks nothing as r
 - **OpenCode sessions are missing**: the log says `Watching OpenCode's service at ...` once connected, and
   otherwise why not, once per reason. `opencode service status` prints the address when the service is running.
 
+- **An iTerm Tab key says NO ACCESS**: allow it under *System Settings › Privacy & Security › Automation › Stream
+  Deck › iTerm*. The key follows within a minute. The log says `Not watching iTerm: Stream Deck is not allowed to
+  control it`.
+- **The iTerm Tab keys show a dash**: the log says what was read, once per change and without titles: `iTerm: 4
+  tabs with a status: 1 done, 2 working, 1 idle`, or `no tab has a status`, or `iTerm is not running`. A tab has
+  a status when iTerm shows one under its title; an agent in a terminal other than iTerm has no key.
+- **An iTerm Tab key says NO DATA**: the log says `Not watching iTerm: it could not be asked (error ...)`, with
+  AppleScript's number for what went wrong, or that the script ended or went silent.
+
 - **A usage key says SIGN IN**: the tool is not signed in, or its token has expired. The plugin never renews a
   token; the tools renew their own when they are used, so run `claude` or `codex`. The log says
   `Claude's usage: no usable credentials` when no token was found, and `unauthenticated` when the provider refused
@@ -439,6 +512,19 @@ When nothing could be opened the key shows a warning. A press marks nothing as r
   After connecting again, a session counts as waiting from that moment, so the key's press may pick another
   session than the one that has really waited the longest.
 
+- An iTerm Tab key is up to a second behind its tab, and a little more while iTerm is busy.
+- The iTerm Tab keys are not tied to tabs. Closing a tab moves the ones after it up a key, and so does a tab that
+  loses its status, as one does when the agent in it is quit; a tab that gains one moves them down.
+- The colours of a status are this deck's. One that a program sets with colours of its own (OSC 21337) is drawn
+  without them, and iTerm's own differ: it writes *working* in orange.
+- Whether iTerm keeps a status for a session is up to the program in it and to the version of iTerm. With an
+  iTerm that has none, or agents that report none, every key shows its dash.
+- The iTerm Tab keys have not been on a deck. The watching was run outside Stream Deck against iTerm 3.7.7, where
+  it read four tabs as iTerm showed them, *done*, *working* and *idle* among them; *waiting* and *error* were not
+  seen, and are taken from the names iTerm's own help gives. Of the press, only finding the session was run, not
+  selecting it. What iTerm does to turn *done* into *idle* was not looked into.
+- Tabs of a tmux integration window, and sessions iTerm has buried, were not tried.
+
 - The usage endpoints are not documented and may change. An answer the plugin cannot read shows as **NO DATA**.
 - The usage keys do not use a proxy, and trust the certificate authorities that come with Node.js, not those added
   to the Mac's keychain: on a network that inspects TLS they stay at **NO DATA**.
@@ -477,7 +563,7 @@ When nothing could be opened the key shows a warning. A press marks nothing as r
 ## Development
 
 ```sh
-npm test             # unit tests: session state machines, reaper, viewers, process lookup, settings merge, usage, SpecForge, key images
+npm test             # unit tests: session state machines, reaper, viewers, process lookup, settings merge, iTerm, usage, SpecForge, key images
 npm run typecheck
 npm run images       # regenerates the static images; needs rsvg-convert (brew install librsvg)
 npm run pack         # packages the built plugin as dist/uk.avantmedia.agent-deck.streamDeckPlugin
@@ -495,6 +581,10 @@ Every pull request and every push to `main` is tested, built, validated and pack
 | `src/opencode/tracker.ts` | What OpenCode's events mean for its sessions; no I/O |
 | `src/server/hook-server.ts` | The HTTP server hooks post to |
 | `src/actions/agents.ts`, `src/render/key-image.ts` | The Agents key action and its image |
+| `src/iterm/iterm-monitor.ts`, `watcher.ts`, `script.ts` | Asking iTerm what its tabs say about themselves while a key is visible, with a script that stays; the monitor knows nothing about Stream Deck |
+| `src/iterm/tabs.ts` | What a report of that script says: the tabs that have a status; no I/O |
+| `src/iterm/select.ts` | Bringing a tab of iTerm to the front |
+| `src/actions/iterm-tabs.ts`, `src/render/tab-image.ts` | The iTerm Tab key action, which deals the tabs out to its keys, and its image |
 | `src/usage/claude.ts`, `chatgpt.ts`, `http.ts` | Finding each provider's credentials, asking its usage endpoint, and reading the answer |
 | `src/usage/usage-monitor.ts` | Reading a provider's usage at intervals while a key is visible; knows nothing about Stream Deck |
 | `src/actions/usage.ts`, `src/render/usage-image.ts` | The usage key actions and their image |
@@ -504,7 +594,7 @@ Every pull request and every push to `main` is tested, built, validated and pack
 | `src/specforge/open.ts` | Bringing SpecForge to the front, in its app or in the browser |
 | `src/actions/specforge.ts`, `src/render/specforge-image.ts` | The four SpecForge key actions and their images |
 | `src/actions/key-switch.ts` | Watching while a key of any of several actions is visible |
-| `src/actions/key-painter.ts` | Sending an image to the keys that do not show it yet |
+| `src/actions/key-painter.ts` | Sending an image to the keys that do not show it yet, one image for all or one for each |
 | `src/focus/focus.ts` | Bringing a session to the front, in a desktop app or in its terminal |
 | `src/hooks/settings.ts`, `scripts/hooks.ts` | Merging the hooks into settings.json, and the script around it |
 | `vite.config.ts` | The build: one bundle for Node.js with every dependency in it; the tests share it |
@@ -513,4 +603,5 @@ Another action (a dial that lists sessions by project, for example) can share th
 same `SessionStore` instance and call `store.subscribe(listener)`, as `AgentsAction` does.
 
 See [docs/design-notes.md](docs/design-notes.md) for where the documentation and Claude Code's actual behaviour
-differed from the original brief, and for how OpenCode's service and SpecForge's server were found to behave.
+differed from the original brief, and for how OpenCode's service, SpecForge's server and iTerm's scripting were
+found to behave.
