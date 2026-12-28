@@ -13,6 +13,7 @@ import { dirname, join } from "node:path";
 import { PLUGIN_UUID, USAGE_PROVIDERS } from "../src/config.ts";
 import { KEY_IMAGE_SIZE, renderKeyImage } from "../src/render/key-image.ts";
 import { renderSpecForgeImage, SPECFORGE_IMAGE_SIZE } from "../src/render/specforge-image.ts";
+import { renderTabImage, TAB_IMAGE_SIZE } from "../src/render/tab-image.ts";
 import { renderUsageImage, USAGE_IMAGE_SIZE } from "../src/render/usage-image.ts";
 
 const root = join(import.meta.dirname, "..", `${PLUGIN_UUID}.sdPlugin`, "imgs");
@@ -85,6 +86,22 @@ function pullRequest(colour: string): string {
 }
 
 /**
+ * Draws the glyph of the iTerm Tab key, a window with a tab bar of which one tab is selected, on a 28-unit grid.
+ * @param colour Stroke and fill colour.
+ * @returns SVG elements.
+ */
+function tabs(colour: string): string {
+	return (
+		`<g fill="none" stroke="${colour}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">` +
+		`<rect x="3" y="5" width="22" height="18" rx="3.5"/>` +
+		`<path d="M3 12h22"/>` +
+		`<path d="M17.5 17.5h3"/>` +
+		`</g>` +
+		`<rect x="6" y="7.5" width="7" height="4.5" rx="1" fill="${colour}"/>`
+	);
+}
+
+/**
  * Wraps a glyph in a square, monochrome icon, as Stream Deck expects for action and category icons.
  * @param size Edge of the icon in pixels.
  * @param draw Draws the glyph in a colour.
@@ -150,6 +167,12 @@ writePng("plugin/marketplace@2x.png", marketplace(), 512);
 const idleKey = renderKeyImage({ running: 0, waiting: 0, total: 0 });
 writePng("actions/agents/key.png", idleKey, KEY_IMAGE_SIZE / 2);
 writePng("actions/agents/key@2x.png", idleKey, KEY_IMAGE_SIZE);
+
+// The iTerm Tab key, until iTerm has been asked: a key without a tab.
+const noTabKey = renderTabImage({ kind: "none" });
+writeSvg("actions/iterm-tab/icon.svg", icon(20, tabs));
+writePng("actions/iterm-tab/key.png", noTabKey, TAB_IMAGE_SIZE / 2);
+writePng("actions/iterm-tab/key@2x.png", noTabKey, TAB_IMAGE_SIZE);
 
 // The usage keys, until their first reading: the windows they will show, still empty.
 for (const [folder, provider] of [

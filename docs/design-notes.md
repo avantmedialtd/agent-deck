@@ -389,6 +389,86 @@ updated`, against three of the user's own and one awaiting review in its GitHub 
 request changed during the run, so a count of updated ones above zero was only seen against the stand-in server
 of the tests.
 
+## iTerm tabs
+
+Asked for with a screenshot of iTerm's tab bar, where each tab carries a word under its title, *done*, *working*,
+*idle*: keys that show these statuses for individual tabs. Observed with iTerm 3.7.7 on 28 December 2026.
+
+**The word is iTerm's own, and a script can read it.** iTerm keeps a status per session, which a program sets
+through a control sequence: OSC 7501, its "program status protocol", or OSC 21337 with free text and colours; a
+trigger can set it too. Its help names the states idle, working, waiting, done and error, and sorts by urgency
+as waiting, done, error, working, idle. The scripting dictionary has no property for it, but it is the session's
+`status` variable, which `variable named "status"` returns: `done`, `working` and `idle` for the four tabs of the
+screenshot, a Claude Code or an OpenCode in each, and `missing value` for a shell. Nothing had to be installed for
+that: iTerm's preferences say that its own Claude Code hooks are not installed, so the status is there without
+them.
+
+**The store was not used.** The plugin already knows the state of every session, and could have matched sessions
+to tabs by tty. That would have covered Claude Code alone, since an OpenCode session has no process of its own,
+and would have shown the plugin's reading of a session where the request was for iTerm's. What iTerm shows is
+what the keys show, for any program that reports.
+
+**iTerm is asked, by one script that stays.** Nothing tells a script that a status changed, so the keys poll. A
+run of `osascript` per reading cost 0.15 s of processor time, nearly all of it for starting up, which at a
+reading a second is a seventh of a core. A script that loops costs that once: twenty seconds of it took 0.15 s
+together. What a reading costs after that is its Apple events, about 4 ms each on the asking side, so each
+window's titles and session ids are asked for in one event each (`title of every tab`, `id of every session of
+every tab`). `variable named` is a command, and iTerm does not take it for several sessions at once (*every
+session ... doesn't understand the "variable" message*), so that is one event per session.
+
+- The script writes to its standard output through `NSFileHandle`, since `osascript` prints a result only when
+  a script ends. A report ends with a control character rather than a line feed, and its fields with two others.
+- `delay` was not used for the pause: `NSThread`'s sleep is.
+- The pause is passed in milliseconds and divided in the script: AppleScript reads `"1.5"` by the Mac's
+  number format, in which the point may be a comma.
+- Inside `tell application "iTerm"`, `contents` is iTerm's word for what is on a session's screen, so `contents
+  of` an item of a list fails there (-1728). The lists are walked by number.
+- iTerm's Python API can subscribe to a variable, and would spare the polling. It has to be switched on by the
+  user, and speaks protocol buffers over a WebSocket, for which the plugin would need a library or a hand-written
+  codec. Not for a second's delay.
+
+**The script ends when asking fails, and another is started.** A tab that is closed between two events makes a
+reading fail, so a failed reading is tried once more at once. When that fails too the script reports the error's
+number and ends: a script that goes on after its application quit and came back may still address the one that
+is gone, which could not be tried without quitting the iTerm this was written in. A new script is started after
+five seconds, and after twice as long each time it comes to nothing, a minute at most: with access refused that
+is a program started every minute, not every second. -1743 is that refusal, and gets words of its own on the key.
+A script that hangs, as it does while macOS waits for an answer to its question about access, gives up after ten
+seconds per reading, and is stopped from outside after thirty of silence.
+
+**iTerm is not started by being asked.** `tell application` starts an application that is not running. The
+script looks first (`is running`), and reports `off`.
+
+**No key is tied to a tab.** The plugin has no property inspector, so a key cannot be told which tab is its own;
+and a tab has nothing lasting to be told by. Its title is whatever the agent last made of it, its number changes
+when a tab before it is closed, and the id of its session is gone with the session. So the keys are dealt out:
+the visible ones in reading order, by the coordinates Stream Deck gives each, to the tabs in the order of the tab
+bar. Windows go by their id, which grows as they are opened, not by which is in front: AppleScript lists them
+front first, and a click on another window would otherwise move every tab to another key.
+
+**Only tabs with a status take a key.** The other reading of "individual tabs", every tab in order, would give a
+shell a key that has nothing to show, and would let a window of shells push the agents off the deck. The price is
+that a tab moves onto the keys when an agent is started in it and off them when it is quit.
+
+**The colours are the deck's, not iTerm's.** iTerm writes *working* in orange and *done* in green. On this deck
+green is work in progress and amber is a prompt, on the Agents key and the SpecForge key alike, and an agent is
+at work most of the time: a row of keys in orange beside one that turns amber to say "answer me" would wear that
+signal out. So *working* is green, *waiting* turns the whole key amber as on the Agents key, and *done* is the
+blue of the Agents key's NEW, which says the same thing: finished, and not looked at. What wants the user is
+filled in, what does not is only written.
+
+**A title is measured before it is drawn.** Stream Deck's renderer wraps nothing and cannot be asked how wide a
+text comes out, so the image carries the advance widths of Arial Bold for the printable ASCII characters, checked
+against the font file, and breaks the title itself: in the largest of four sizes in which it fits with breaks
+between words alone, else with a break after a hyphen, a slash, a dot, an underscore or a colon, else anywhere.
+The program's name iTerm appends in brackets, `(claude)`, is dropped first.
+
+**Run against the running iTerm, outside Stream Deck.** The monitor, with the real script, read the four tabs
+with a status and left the shell out, 0.7 s after it was started, and logged `iTerm: 4 tabs with a status: 3
+working, 1 idle`; after it was stopped no script was left. The script that a press runs was run without the lines
+that select: it found a session by its id, and found none for an id that does not exist. The keys have not been on
+a deck, and neither *waiting* nor *error* was seen in a tab.
+
 ## Stream Deck
 
 **Node.js 24.** The docs require Node.js 24 or later for development, and the manifest's `Nodejs.Version`

@@ -29,6 +29,9 @@ export const SPECFORGE_UPDATED_PRS_ACTION_UUID = `${PLUGIN_UUID}.specforge-updat
 /** Unique identifier of the "Open PRs" key action; must match the action `UUID` in the manifest. */
 export const SPECFORGE_OPEN_PRS_ACTION_UUID = `${PLUGIN_UUID}.specforge-open-prs`;
 
+/** Unique identifier of the "iTerm Tab" key action; must match the action `UUID` in the manifest. */
+export const ITERM_TAB_ACTION_UUID = `${PLUGIN_UUID}.iterm-tab`;
+
 /** How each usage key names its provider: its heading, and the program to sign in with. */
 export const USAGE_PROVIDERS = {
 	claude: { title: "CLAUDE", signInWith: "Claude Code" },
@@ -142,3 +145,27 @@ export const SPECFORGE_SETTLE_MS = 250;
  * a reader that falls behind, and says so to nobody.
  */
 export const SPECFORGE_REREAD_MS = 60_000;
+
+/** Bundle id of iTerm. */
+export const ITERM_BUNDLE_ID = "com.googlecode.iterm2";
+
+/**
+ * How often iTerm is asked what its tabs say about themselves while an iTerm Tab key is visible, in milliseconds.
+ * iTerm tells nobody when a status changes, so a key is this far behind its tab at most.
+ */
+export const ITERM_POLL_MS = 1_000;
+
+/**
+ * Delay before iTerm is asked again after it could not be, in milliseconds. Doubled at each attempt that fails,
+ * up to {@link ITERM_MAX_RETRY_MS}: asking means starting a program.
+ */
+export const ITERM_RETRY_MS = 5_000;
+
+/** The longest iTerm is left alone after it could not be asked, in milliseconds. */
+export const ITERM_MAX_RETRY_MS = 60_000;
+
+/**
+ * How long the script that asks iTerm may stay silent before it is taken for stuck and started again, in
+ * milliseconds. It reports at every reading, and gives iTerm ten seconds to answer, twice.
+ */
+export const ITERM_SILENCE_TIMEOUT_MS = 30_000;

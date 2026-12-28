@@ -3,11 +3,16 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { AgentsAction } from "./actions/agents";
+import { ITermTabAction } from "./actions/iterm-tabs";
 import { KeySwitch } from "./actions/key-switch";
 import { ActiveSpecsAction, OpenPullRequestsAction, SpecForgeAction, type SpecForgeKeys, UpdatedPullRequestsAction } from "./actions/specforge";
 import { ChatGptUsageAction, ClaudeUsageAction } from "./actions/usage";
 import {
 	HOOK_PATH,
+	ITERM_MAX_RETRY_MS,
+	ITERM_POLL_MS,
+	ITERM_RETRY_MS,
+	ITERM_SILENCE_TIMEOUT_MS,
 	OPENCODE_REQUEST_TIMEOUT_MS,
 	OPENCODE_RETRY_MS,
 	OPENCODE_SILENCE_TIMEOUT_MS,
@@ -31,6 +36,9 @@ import {
 	USAGE_REQUEST_TIMEOUT_MS,
 	VIEWER_POLL_MS,
 } from "./config";
+import { ITermMonitor } from "./iterm/iterm-monitor";
+import { selectITermTab } from "./iterm/select";
+import { watchITerm } from "./iterm/watcher";
 import { OpenCodeMonitor } from "./opencode/opencode-monitor";
 import { registrationPath } from "./opencode/service";
 import { HookServer } from "./server/hook-server";
@@ -150,6 +158,23 @@ streamDeck.actions.registerAction(new SpecForgeAction(specForgeKeys));
 streamDeck.actions.registerAction(new ActiveSpecsAction(specForgeKeys));
 streamDeck.actions.registerAction(new UpdatedPullRequestsAction(specForgeKeys));
 streamDeck.actions.registerAction(new OpenPullRequestsAction(specForgeKeys));
+
+// iTerm's tabs are asked for what they say about themselves, and they too only while a key that shows one is on
+// the deck: the action starts and stops the monitor.
+const iTermLog = log.createScope("iTerm");
+streamDeck.actions.registerAction(
+	new ITermTabAction({
+		monitor: new ITermMonitor({
+			watch: watchITerm(ITERM_POLL_MS),
+			retryMs: ITERM_RETRY_MS,
+			maxRetryMs: ITERM_MAX_RETRY_MS,
+			silenceTimeoutMs: ITERM_SILENCE_TIMEOUT_MS,
+			log: iTermLog,
+		}),
+		select: (sessionId) => selectITermTab(sessionId, iTermLog),
+		log: iTermLog,
+	}),
+);
 
 viewers.start();
 server.start();

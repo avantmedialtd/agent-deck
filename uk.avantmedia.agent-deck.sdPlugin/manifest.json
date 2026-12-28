@@ -22,6 +22,23 @@
 			]
 		},
 		{
+			"Name": "iTerm Tab",
+			"UUID": "uk.avantmedia.agent-deck.iterm-tab",
+			"Icon": "imgs/actions/iterm-tab/icon",
+			"Tooltip": "Shows one tab of iTerm: its title, and whether the agent in it is working, waiting on you, done or idle. Put several on a page: in reading order they show the tabs that have a status, in the order of the tab bar. Press to bring the tab to the front.",
+			"Controllers": [
+				"Keypad"
+			],
+			"UserTitleEnabled": false,
+			"SupportedInMultiActions": false,
+			"States": [
+				{
+					"Image": "imgs/actions/iterm-tab/key",
+					"ShowTitle": false
+				}
+			]
+		},
+		{
 			"Name": "Claude Usage",
 			"UUID": "uk.avantmedia.agent-deck.claude-usage",
 			"Icon": "imgs/actions/claude-usage/icon",
@@ -127,7 +144,7 @@
 	"Category": "Agent Deck",
 	"CategoryIcon": "imgs/plugin/category-icon",
 	"CodePath": "bin/plugin.js",
-	"Description": "Shows how many Claude Code and OpenCode sessions are running and how many are waiting on you, how much of your Claude and ChatGPT usage limits is spent, and how many changes and pull requests SpecForge has for you, together or one number to a key.",
+	"Description": "Shows how many Claude Code and OpenCode sessions are running and how many are waiting on you, what each iTerm tab says about itself, how much of your Claude and ChatGPT usage limits is spent, and how many changes and pull requests SpecForge has for you, together or one number to a key.",
 	"Icon": "imgs/plugin/marketplace",
 	"SDKVersion": 3,
 	"Software": {
