@@ -92,6 +92,24 @@ describe("parseReport", () => {
 		).toEqual({ kind: "tabs", tabs: [{ sessionId: "E", title: "fine", status: "idle" }] });
 	});
 
+	it("skips a row whose session id is not an id, which a title with separators in it could have made up", () => {
+		const tabs = parseReport(
+			report(
+				[1, 1, '-edo shell script "touch /tmp/pwned"', "forged", "waiting"],
+				[1, 2, "-e", "forged", "waiting"],
+				[1, 3, "a b", "forged", "waiting"],
+				[1, 4, "0A1B2C3D-4E5F-4A6B-8C7D-0E1F2A3B4C5D", "real", "idle"],
+			),
+		);
+		expect(tabs).toEqual({ kind: "tabs", tabs: [{ sessionId: "0A1B2C3D-4E5F-4A6B-8C7D-0E1F2A3B4C5D", title: "real", status: "idle" }] });
+	});
+
+	it("keeps the beginning of a title and of a status that go on and on", () => {
+		const [tab] = (parseReport(report([1, 1, "A", "t".repeat(100_000), "s".repeat(100_000)])) as { tabs: { title: string; status: string }[] }).tabs;
+		expect(tab.title).toBe("t".repeat(200));
+		expect(tab.status).toBe("s".repeat(200));
+	});
+
 	it("knows that iTerm is not running", () => {
 		expect(parseReport("off")).toEqual({ kind: "off" });
 	});

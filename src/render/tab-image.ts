@@ -99,6 +99,9 @@ const WIDTHS = [
 
 const ELLIPSIS = "\u2026";
 
+/** The most of a title or a status that is looked at, in characters: several times what a key can show. */
+const MAX_TEXT_LENGTH = 200;
+
 /**
  * Estimates how wide a text is drawn.
  * @param text The text.
@@ -118,12 +121,14 @@ function widthOf(text: string, fontSize: number): number {
 
 /**
  * Drops from a text what an image cannot hold: control characters and halves of a surrogate pair, either of which
- * would keep the image from being encoded or drawn. A title is whatever a program made it.
+ * would keep the image from being encoded or drawn. A title is whatever a program made it, and as long: only its
+ * beginning is looked at.
  * @param text The text.
  * @returns The text on one line, with single spaces.
  */
 function clean(text: string): string {
 	return text
+		.slice(0, MAX_TEXT_LENGTH)
 		.toWellFormed()
 		.replace(/[\p{Cc}\uFFFD]/gu, " ")
 		.replace(/\s+/gu, " ")
@@ -165,12 +170,20 @@ function cut(text: string, fontSize: number): string {
 		return text;
 	}
 
-	const characters = [...text];
-	while (characters.length > 0 && widthOf(characters.join("").trimEnd() + ELLIPSIS, fontSize) > MAX_WIDTH) {
-		characters.pop();
+	// Counted from the start, a character at a time: the text is as long as whoever set it made it.
+	const room = MAX_WIDTH - widthOf(ELLIPSIS, fontSize);
+	let kept = "";
+	let width = 0;
+	for (const character of text) {
+		width += widthOf(character, fontSize);
+		if (width > room) {
+			break;
+		}
+
+		kept += character;
 	}
 
-	return characters.join("").trimEnd() + ELLIPSIS;
+	return kept.trimEnd() + ELLIPSIS;
 }
 
 /**
