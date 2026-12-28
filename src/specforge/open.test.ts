@@ -4,17 +4,25 @@ import type { Log } from "../server/hook-server";
 import { bundleOf, openSpecForge, type OpenSystem, parseListenerPids } from "./open";
 
 const APP = "/Applications/SpecForge.app/Contents/MacOS/specforge";
+const DEV_BUILD = "/Users/ada/Developer/specforge/target/debug/specforge";
 
 /**
  * Builds a system and records the commands that were run.
- * @param options What `lsof` prints, the executable of each process by pid, and the commands that fail; every
- * other command succeeds and prints nothing.
+ * @param options What `lsof` prints, the executable of each process by pid, what the script that activates a
+ * process prints, and the commands that fail; every other command succeeds and prints nothing. A run of the
+ * script is recorded as `activate` and the pid.
  */
-function fakeSystem(options: { lsof?: string; processes?: Record<number, string>; failing?: (file: string, args: string[]) => boolean }) {
+function fakeSystem(options: {
+	lsof?: string;
+	processes?: Record<number, string>;
+	activating?: string;
+	failing?: (file: string, args: string[]) => boolean;
+}) {
 	const commands: string[] = [];
 	const system: OpenSystem = {
 		run: async (file, args) => {
-			commands.push([file, ...args].join(" "));
+			const script = file.endsWith("/osascript");
+			commands.push(script ? `activate ${args.slice(args.indexOf("--") + 1).join(" ")}` : [file, ...args].join(" "));
 			if (options.failing?.(file, args)) {
 				return { ok: false, status: 1, stdout: "" };
 			}
@@ -28,7 +36,7 @@ function fakeSystem(options: { lsof?: string; processes?: Record<number, string>
 				return command === undefined ? { ok: false, status: 1, stdout: "" } : { ok: true, status: 0, stdout: `${command}\n` };
 			}
 
-			return { ok: true, status: 0, stdout: "" };
+			return { ok: true, status: 0, stdout: script ? `${options.activating ?? ""}\n` : "" };
 		},
 	};
 
@@ -130,16 +138,44 @@ describe("openSpecForge", () => {
 		expect(opened(commands)).toEqual([`/usr/bin/open ${beta}`]);
 	});
 
-	it.each([
-		["the standalone server", "/usr/local/bin/specforge-serve"],
-		["a development build", "/Users/ada/Developer/specforge/target/debug/specforge"],
-	])("opens the web UI in the browser when %s serves", async (_what, command) => {
-		const { system, commands } = fakeSystem({ lsof: "p42\nn127.0.0.1:4317\n", processes: { 42: command } });
+	it("activates a development build of the app, which has no bundle, by its process", async () => {
+		const { system, commands } = fakeSystem({ lsof: "p42\nn127.0.0.1:4317\n", processes: { 42: DEV_BUILD }, activating: "app" });
+		const { log, lines } = recorder();
+
+		expect(await openSpecForge(4317, log, system)).toBe("app");
+		expect(commands.slice(2)).toEqual(["activate 42"]);
+		expect(lines).toEqual(["Activated a development build of the SpecForge app"]);
+	});
+
+	it("opens the web UI when a development build cannot be activated, and says why", async () => {
+		const { system, commands } = fakeSystem({ lsof: "p42\nn127.0.0.1:4317\n", processes: { 42: DEV_BUILD }, activating: "failed -1743" });
 		const { log, lines } = recorder();
 
 		expect(await openSpecForge(4317, log, system)).toBe("browser");
 		expect(opened(commands)).toEqual(["/usr/bin/open http://127.0.0.1:4317/"]);
-		expect(lines).toEqual(["Opened SpecForge's web UI in the browser: no desktop app serves it"]);
+		expect(lines[0]).toBe("Could not activate the program that serves SpecForge: failed -1743");
+	});
+
+	it("opens the web UI when the script that activates a process does not finish", async () => {
+		const { system, commands } = fakeSystem({
+			lsof: "p42\nn127.0.0.1:4317\n",
+			processes: { 42: DEV_BUILD },
+			failing: (file) => file.endsWith("/osascript"),
+		});
+		const { log, lines } = recorder();
+
+		expect(await openSpecForge(4317, log, system)).toBe("browser");
+		expect(opened(commands)).toEqual(["/usr/bin/open http://127.0.0.1:4317/"]);
+		expect(lines[0]).toBe("Could not activate the program that serves SpecForge: osascript failed or timed out");
+	});
+
+	it("opens the web UI in the browser when the standalone server serves, which is no application", async () => {
+		const { system, commands } = fakeSystem({ lsof: "p42\nn127.0.0.1:4317\n", processes: { 42: "/usr/local/bin/specforge-serve" } });
+		const { log, lines } = recorder();
+
+		expect(await openSpecForge(4317, log, system)).toBe("browser");
+		expect(opened(commands)).toEqual(["/usr/bin/open http://127.0.0.1:4317/"]);
+		expect(lines).toEqual(["Opened SpecForge's web UI in the browser: no desktop app that serves it was activated"]);
 	});
 
 	it("opens the web UI when it cannot be told what serves", async () => {

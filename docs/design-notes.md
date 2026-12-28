@@ -326,13 +326,21 @@ window visible, which is what `open` does, so a window closed to the menu bar co
 and `specforge-serve` all serve on the same port, and SpecForge's own notes say that two of them on one
 configuration directory write over each other in places. `open -b` would start the installed app next to whatever
 serves. So `lsof` names the process that listens, `ps` its executable, and the application bundle that executable
-is the program of is what gets opened; when it is the program of none, the web UI is opened in the browser. Two
+is the program of is what gets opened; when no application serves, the web UI is opened in the browser. Two
 programs can hold the port at once, one at `127.0.0.1` and one on every address, as a container that publishes
 4317 does; what the plugin sends goes to the first, so the second is only considered when there is no first.
 
+**A development build is activated by its process.** It is a bare executable, the program of no bundle, so a press
+first opened the web UI in the browser, next to the app that was running. macOS counts it as an application all the
+same, and `specforge-serve` as none, which is what tells them apart. `open` would run such an executable again, in
+a terminal, so a script sends the process the two Apple events `open` amounts to: reopen, which brings back a closed
+window, and activate. `NSRunningApplication` can activate too, but asked by a program in the background it returned
+true and the app in front stayed there. A press still leads to no pull request in particular: that takes a command
+SpecForge does not have, and its web server is meant to open no windows on the machine it runs on.
+
 **Run against the running SpecForge, outside Stream Deck.** The monitor read `4 in flight, 1 waiting`: SpecForge's
 own count, and its one pull request awaiting review on GitHub, with BitBucket switched off. The stream was held
-across a heartbeat. The lookup at the press found the development build and settled for the web UI. The press
+across a heartbeat. The press brought the development build to the front, from behind another app. The press
 has not been tried against an installed app that serves. The key has since been on a deck, where the plugin's log
 has it reading `6 in flight, 1 waiting`.
 

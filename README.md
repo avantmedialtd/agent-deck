@@ -423,7 +423,8 @@ whatever it was showing:
 
 - while a **desktop app** is what serves, that app is brought to the front, and a window that was closed to the
   menu bar comes back. Which app that is, is looked up as you press: the one listening on the port at `127.0.0.1`,
-  not another that listens on the same port on every address;
+  not another that listens on the same port on every address. A development build counts as well; macOS may ask
+  once whether Stream Deck may control it, and while it may not, the web UI is opened in your browser instead;
 - while the server is **`specforge-serve`**, the web UI is opened in your browser;
 - while no server can be reached, the installed app is brought to the front, or started.
 
@@ -547,8 +548,8 @@ When nothing could be opened the key shows a warning. A press marks nothing as r
   may change. A server that no longer says how many changes are in flight shows as **OFFLINE**.
 - The count of pull requests is as fresh as SpecForge's last look at the provider, and leaves out what SpecForge
   leaves out: repositories you hid there, and drafts where you hid those.
-- A development build of the SpecForge app is not an application, so a press opens its web UI in the browser
-  instead of bringing its window forward.
+- A press finds a development build of the SpecForge app by the port it serves on. While its web UI is switched
+  off it is not found, and the installed app is opened.
 - **Open PRs counts what SpecForge lists**, and no more. SpecForge reads at most 50 pull requests per list from
   GitHub, so more than that show as 50; and while one provider is signed out or out of reach and the other is
   not, the key shows the other's alone, with nothing to say that some are missing.
@@ -564,7 +565,7 @@ When nothing could be opened the key shows a warning. A press marks nothing as r
   earlier count. Counting from SpecForge's record has not: it was run outside Stream Deck, against a SpecForge
   built with that record, which listed no pull requests, and against an older one, where the log said `5 open,
   1 waiting, updated not told`. A count above zero has only been seen against the stand-in server of the tests.
-  The press was only followed as far as finding out what serves, against a development build.
+  The press was run outside Stream Deck, against a development build, which came to the front.
 
 ## Development
 
