@@ -18,6 +18,9 @@ export type TabFace =
 	| {
 			/** No tab: there are fewer tabs with a status than keys, or nothing has been read yet. */
 			kind: "none";
+
+			/** Which tab the key is tied to, counted from 1; left out for a key that takes the tabs as they come. */
+			number?: number;
 	  }
 	| {
 			/** iTerm could not be asked. */
@@ -280,7 +283,9 @@ export function renderTabImage(face: TabFace): string {
 
 	if (face.kind === "none") {
 		// A dash where the status will be. Also what Stream Deck shows before the plugin has drawn anything.
-		body = line(34, 20, DIM, "TAB") + `<rect x="${size / 2 - 16}" y="92" width="32" height="8" fill="${DIM}"/>`;
+		// A key that is tied to a tab says which, so that it can be told from the next while both are empty.
+		const number = Number.isSafeInteger(face.number) ? ` ${face.number}` : "";
+		body = line(34, 20, DIM, `TAB${number}`) + `<rect x="${size / 2 - 16}" y="92" width="32" height="8" fill="${DIM}"/>`;
 	} else if (face.kind === "unreadable") {
 		// Something for the user to do is written as legibly as the usage keys write SIGN IN; the rest is dimmed.
 		const colour = face.denied ? LABEL : DIM;

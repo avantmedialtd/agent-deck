@@ -25,7 +25,8 @@
 			"Name": "iTerm Tab",
 			"UUID": "uk.avantmedia.agent-deck.iterm-tab",
 			"Icon": "imgs/actions/iterm-tab/icon",
-			"Tooltip": "Shows one tab of iTerm: its title, and whether the agent in it is working, waiting on you, done or idle. Put several on a page: in reading order they show the tabs that have a status, in the order of the tab bar. Press to bring the tab to the front.",
+			"PropertyInspectorPath": "ui/iterm-tab.html",
+			"Tooltip": "Shows one tab of iTerm: its title, and whether the agent in it is working, waiting on you, done or idle. Put several on a page: in reading order they show the tabs that have a status, in the order of the tab bar, unless a key is tied to a tab in its settings. Press to bring the tab to the front.",
 			"Controllers": [
 				"Keypad"
 			],
