@@ -21,6 +21,42 @@ export type OpenSystem = {
 const SYSTEM: OpenSystem = { run };
 
 /**
+ * Brings the application a process is to the front, whether or not it has a bundle: a development build of
+ * SpecForge's app is a bare executable, which `open` would run a second time, in a terminal. Argument: the pid.
+ * Prints `app` when it was activated, `failed` and the error's number when it could not be, and nothing when the
+ * process is no application, as SpecForge's standalone server is none.
+ *
+ * It sends what `open` sends an application that runs: that it was reopened, at which SpecForge shows a window
+ * that was closed to the menu bar, and that it is to come forward. `NSRunningApplication` has a method for the
+ * second, which is of no use here: macOS ignores it when a program in the background calls it, and it answers
+ * that it worked.
+ */
+const ACTIVATE_SCRIPT = `
+ObjC.import("AppKit");
+
+function run(argv) {
+	const pid = Number(argv[0]);
+	if ($.NSRunningApplication.runningApplicationWithProcessIdentifier(pid).isNil()) {
+		return "";
+	}
+
+	const code = (name) => [...name].reduce((sum, letter) => sum * 256 + letter.charCodeAt(0), 0);
+	const target = $.NSAppleEventDescriptor.descriptorWithProcessIdentifier(pid);
+	const send = (eventClass, eventId) => {
+		const event = $.NSAppleEventDescriptor.appleEventWithEventClassEventIDTargetDescriptorReturnIDTransactionID(
+			code(eventClass), code(eventId), target, -1, 0);
+		const error = Ref();
+		const waitForReply = 3;
+		return event.sendEventWithOptionsTimeoutError(waitForReply, 3, error).isNil() ? Number(error[0].code) : 0;
+	};
+
+	send("aevt", "rapp");
+	const failure = send("misc", "actv");
+	return failure === 0 ? "app" : "failed " + failure;
+}
+`;
+
+/**
  * Reads out of what `lsof -Fpn` printed which processes get what the plugin sends to the port.
  *
  * Two programs can hold one port at a time, one on the loopback address and one on every address, and what is
@@ -60,22 +96,44 @@ export function bundleOf(command: string): string | undefined {
 }
 
 /**
- * Finds the application that serves on a port.
+ * Brings the application that serves on a port to the front.
  * @param port The port.
+ * @param log Logger.
  * @param system What to run commands with.
- * @returns Absolute path of the application's bundle, or `undefined` when what serves is not an application.
+ * @returns Whether one was; `false` too when what serves is not an application.
  */
-async function servingApp(port: number, system: OpenSystem): Promise<string | undefined> {
+async function activateServingApp(port: number, log: Log, system: OpenSystem): Promise<boolean> {
 	const listeners = await system.run("/usr/sbin/lsof", ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-Fpn"], 3_000);
 	for (const pid of listeners.ok ? parseListenerPids(listeners.stdout, port) : []) {
 		const process = await system.run("/bin/ps", ["-o", "comm=", "-p", String(pid)]);
-		const bundle = process.ok ? bundleOf(process.stdout.trim()) : undefined;
+		if (!process.ok) {
+			continue;
+		}
+
+		const bundle = bundleOf(process.stdout.trim());
 		if (bundle !== undefined) {
-			return bundle;
+			if ((await system.run("/usr/bin/open", [bundle], 3_000)).ok) {
+				log.info("Activated the SpecForge app");
+				return true;
+			}
+
+			continue;
+		}
+
+		// May need the user's leave to control the application, for which macOS then asks.
+		const { ok, stdout } = await system.run("/usr/bin/osascript", ["-l", "JavaScript", "-e", ACTIVATE_SCRIPT, "--", String(pid)], 8_000);
+		const answer = stdout.trim();
+		if (ok && answer === "app") {
+			log.info("Activated a development build of the SpecForge app");
+			return true;
+		}
+
+		if (!ok || answer !== "") {
+			log.warn(`Could not activate the program that serves SpecForge: ${ok ? answer : "osascript failed or timed out"}`);
 		}
 	}
 
-	return undefined;
+	return false;
 }
 
 /**
@@ -85,9 +143,9 @@ async function servingApp(port: number, system: OpenSystem): Promise<string | un
  *
  * 1. While its server is being watched and a desktop app is what serves, that app is activated: the very one that
  *    serves, which for someone with more than one copy is not necessarily the installed one. Activating it also
- *    brings back a window that was closed to the menu bar.
- * 2. While the server is being watched and no app serves (the standalone server, or a development build),
- *    the web UI is opened in the browser.
+ *    brings back a window that was closed to the menu bar. A development build is activated too.
+ * 2. While the server is being watched and no app serves, as with the standalone server, or the app that does
+ *    cannot be activated, the web UI is opened in the browser.
  * 3. While no server is being watched, the installed app is activated, or started.
  * @param port The port of the server being watched, or `undefined` while none is.
  * @param log Logger.
@@ -96,14 +154,12 @@ async function servingApp(port: number, system: OpenSystem): Promise<string | un
  */
 export async function openSpecForge(port: number | undefined, log: Log, system: OpenSystem = SYSTEM): Promise<OpenResult> {
 	if (port !== undefined) {
-		const bundle = await servingApp(port, system);
-		if (bundle !== undefined && (await system.run("/usr/bin/open", [bundle], 3_000)).ok) {
-			log.info("Activated the SpecForge app");
+		if (await activateServingApp(port, log, system)) {
 			return "app";
 		}
 
 		if ((await system.run("/usr/bin/open", [webUiUrl(port)], 3_000)).ok) {
-			log.info("Opened SpecForge's web UI in the browser: no desktop app serves it");
+			log.info("Opened SpecForge's web UI in the browser: no desktop app that serves it was activated");
 			return "browser";
 		}
 	}
