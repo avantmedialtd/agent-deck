@@ -42,11 +42,15 @@ A status that wants you is filled in, and one that wants nothing is only written
 Agents key, not iTerm's, which writes *working* in orange: on this deck amber means that something waits on you,
 and a row of keys that are amber most of the day would take that away.
 
-- **Which key shows which tab.** No key is tied to a tab. The iTerm Tab keys on the visible page show, in reading
+- **Which key shows which tab.** Left to themselves, the iTerm Tab keys on the visible page show, in reading
   order (row by row, and from left to right), the tabs that have a status, in the order of the tab bar; with
   several windows, the windows in the order they were opened in. Put four keys in a row and they are the first
   four such tabs. A tab that says nothing about itself, a shell for one, is passed over and takes up no key. A key
   that is left without a tab shows a dimmed dash.
+- **Tying a key to a tab.** Select a key in Stream Deck and set **Tab** to a number: the key then shows that tab,
+  counted in the same order, wherever the key is. That is how the keys are put in another order than the tabs.
+  The keys left on **Automatic** share out the tabs no key of the page is tied to, so no tab shows twice unless
+  two keys are tied to it. A tied key without a tab says which it waits for: **TAB 3**.
 - **The title** is the tab's, without the name of the program iTerm puts after it in brackets. It is written as
   large as it fits, broken between words where it can be, and cut off with an ellipsis after four lines.
 - **A tab with several panes** shows the most urgent status any of them has: waiting, then done, error, working,
@@ -513,8 +517,9 @@ When nothing could be opened the key shows a warning. A press marks nothing as r
   session than the one that has really waited the longest.
 
 - An iTerm Tab key is up to a second behind its tab, and a little more while iTerm is busy.
-- The iTerm Tab keys are not tied to tabs. Closing a tab moves the ones after it up a key, and so does a tab that
-  loses its status, as one does when the agent in it is quit; a tab that gains one moves them down.
+- An iTerm Tab key follows a place in the order of the tabs, not a tab, whether it is tied to a number or not.
+  Closing a tab moves the ones after it up a key, and so does a tab that loses its status, as one does when the
+  agent in it is quit; a tab that gains one moves them down.
 - The colours of a status are this deck's. One that a program sets with colours of its own (OSC 21337) is drawn
   without them, and iTerm's own differ: it writes *working* in orange.
 - Whether iTerm keeps a status for a session is up to the program in it and to the version of iTerm. With an
@@ -522,7 +527,8 @@ When nothing could be opened the key shows a warning. A press marks nothing as r
 - The iTerm Tab keys have not been on a deck. The watching was run outside Stream Deck against iTerm 3.7.7, where
   it read four tabs as iTerm showed them, *done*, *working* and *idle* among them; *waiting* and *error* were not
   seen, and are taken from the names iTerm's own help gives. Of the press, only finding the session was run, not
-  selecting it. What iTerm does to turn *done* into *idle* was not looked into.
+  selecting it. What iTerm does to turn *done* into *idle* was not looked into. The page with the key's setting
+  has been drawn by a browser and run against a stand-in for Stream Deck in the tests, not opened in Stream Deck.
 - Tabs of a tmux integration window, and sessions iTerm has buried, were not tried.
 
 - The usage endpoints are not documented and may change. An answer the plugin cannot read shows as **NO DATA**.
@@ -585,6 +591,7 @@ Every pull request and every push to `main` is tested, built, validated and pack
 | `src/iterm/tabs.ts` | What a report of that script says: the tabs that have a status; no I/O |
 | `src/iterm/select.ts` | Bringing a tab of iTerm to the front |
 | `src/actions/iterm-tabs.ts`, `src/render/tab-image.ts` | The iTerm Tab key action, which deals the tabs out to its keys, and its image |
+| `uk.avantmedia.agent-deck.sdPlugin/ui/iterm-tab.html` | The settings of an iTerm Tab key, as Stream Deck shows them: which tab it is tied to |
 | `src/usage/claude.ts`, `chatgpt.ts`, `http.ts` | Finding each provider's credentials, asking its usage endpoint, and reading the answer |
 | `src/usage/usage-monitor.ts` | Reading a provider's usage at intervals while a key is visible; knows nothing about Stream Deck |
 | `src/actions/usage.ts`, `src/render/usage-image.ts` | The usage key actions and their image |

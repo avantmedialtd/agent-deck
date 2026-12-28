@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 
-import type { KeyDownEvent, WillAppearEvent, WillDisappearEvent } from "@elgato/streamdeck";
+import type { DidReceiveSettingsEvent, KeyDownEvent, WillAppearEvent, WillDisappearEvent } from "@elgato/streamdeck";
 import { describe, expect, it } from "vitest";
 
 import { ITERM_TAB_ACTION_UUID } from "../config";
 import type { ITermMonitor, ITermSnapshot } from "../iterm/iterm-monitor";
 import type { SelectResult } from "../iterm/select";
-import { ITermTabAction, type ITermTabKeys, numberKeys } from "./iterm-tabs";
+import { ITermTabAction, type ITermTabKeys, numberKeys, pinnedTab } from "./iterm-tabs";
 
 const LOG = { debug() {}, info() {}, warn() {}, error() {} };
 
@@ -89,9 +89,9 @@ function show(action: ITermTabAction, keys: Key[]): Key[] {
 	return keys;
 }
 
-/** Builds the event of a key appearing or disappearing. */
-function visibility(id: string): WillAppearEvent & WillDisappearEvent {
-	return { action: { id } } as unknown as WillAppearEvent & WillDisappearEvent;
+/** Builds the event of a key appearing or disappearing, or of its settings changing, with the settings it has. */
+function visibility(id: string, settings: unknown = {}): WillAppearEvent & WillDisappearEvent & DidReceiveSettingsEvent {
+	return { action: { id }, payload: { settings } } as unknown as WillAppearEvent & WillDisappearEvent & DidReceiveSettingsEvent;
 }
 
 /** Builds the event of a key being pressed, and records what the key was told to show. */
@@ -150,6 +150,57 @@ describe("numberKeys", () => {
 	it("numbers no keys at all", () => {
 		expect(numberKeys([]).size).toBe(0);
 	});
+
+	it("gives a key that is tied to a tab that tab, wherever the key is", () => {
+		const numbers = numberKeys([
+			{ id: "left", device: "deck", row: 0, column: 0, pinned: 3 },
+			{ id: "middle", device: "deck", row: 0, column: 1, pinned: 1 },
+			{ id: "right", device: "deck", row: 0, column: 2, pinned: 2 },
+		]);
+		expect(Object.fromEntries(numbers)).toEqual({ left: 2, middle: 0, right: 1 });
+	});
+
+	it("gives the other keys what is left, in reading order, so that no tab shows twice", () => {
+		const numbers = numberKeys([
+			{ id: "a", device: "deck", row: 0, column: 0 },
+			{ id: "b", device: "deck", row: 0, column: 1, pinned: 1 },
+			{ id: "c", device: "deck", row: 0, column: 2 },
+			{ id: "d", device: "deck", row: 1, column: 0, pinned: 3 },
+			{ id: "e", device: "deck", row: 1, column: 1 },
+		]);
+		expect(Object.fromEntries(numbers)).toEqual({ a: 1, b: 0, c: 3, d: 2, e: 4 });
+	});
+
+	it("lets two keys be tied to the same tab", () => {
+		const numbers = numberKeys([
+			{ id: "a", device: "deck", row: 0, column: 0, pinned: 2 },
+			{ id: "b", device: "deck", row: 0, column: 1, pinned: 2 },
+			{ id: "c", device: "deck", row: 0, column: 2 },
+		]);
+		expect(Object.fromEntries(numbers)).toEqual({ a: 1, b: 1, c: 0 });
+	});
+
+	it("keeps what is tied on one device out of the numbering of another", () => {
+		const numbers = numberKeys([
+			{ id: "tied", device: "a", row: 0, column: 0, pinned: 1 },
+			{ id: "free", device: "b", row: 0, column: 0 },
+		]);
+		expect(Object.fromEntries(numbers)).toEqual({ tied: 0, free: 0 });
+	});
+});
+
+describe("pinnedTab", () => {
+	it("reads the tab a key is tied to, as a number or as the digits of one", () => {
+		expect(pinnedTab({ tab: 3 })).toBe(3);
+		expect(pinnedTab({ tab: "12" })).toBe(12);
+		expect(pinnedTab({ tab: 1, other: true })).toBe(1);
+	});
+
+	it("takes anything else for a key that is tied to no tab", () => {
+		for (const settings of [undefined, null, {}, { tab: 0 }, { tab: -1 }, { tab: 1.5 }, { tab: "" }, { tab: "two" }, { tab: "1e2" }, { tab: 1000 }, { tab: null }, { tab: [2] }, "3", 3]) {
+			expect(pinnedTab(settings)).toBeUndefined();
+		}
+	});
 });
 
 describe("the iTerm Tab action", () => {
@@ -193,6 +244,75 @@ describe("the iTerm Tab action", () => {
 		expect(texts(first.images[0])).toEqual(["Lighthouse", "DONE"]);
 		expect(texts(second.images[0])).toEqual(["Paperwork", "WORKING"]);
 		expect(texts(third.images[0])).toEqual(["list", "IDLE"]);
+	});
+
+	it("shows on a key the tab it is tied to in its settings, and on the others the tabs that are left", async () => {
+		const { action } = build();
+		const [first, second, third] = show(action, [key("first", 0, 0), key("second", 0, 1), key("third", 0, 2)]);
+
+		await action.onWillAppear(visibility("first", { tab: 3 }));
+		await action.onWillAppear(visibility("second"));
+		await action.onWillAppear(visibility("third"));
+		expect(texts(first.images.at(-1))).toEqual(["list", "IDLE"]);
+		expect(texts(second.images.at(-1))).toEqual(["Lighthouse", "DONE"]);
+		expect(texts(third.images.at(-1))).toEqual(["Paperwork", "WORKING"]);
+	});
+
+	it("puts the keys in another order than the tabs when each is tied to one", async () => {
+		const { action } = build();
+		const [first, second, third] = show(action, [key("first", 0, 0), key("second", 0, 1), key("third", 0, 2)]);
+
+		await action.onWillAppear(visibility("first", { tab: 2 }));
+		await action.onWillAppear(visibility("second", { tab: 3 }));
+		await action.onWillAppear(visibility("third", { tab: 1 }));
+		expect(texts(first.images.at(-1))).toEqual(["Paperwork", "WORKING"]);
+		expect(texts(second.images.at(-1))).toEqual(["list", "IDLE"]);
+		expect(texts(third.images.at(-1))).toEqual(["Lighthouse", "DONE"]);
+	});
+
+	it("draws the keys again when the settings of one change, the others with it", async () => {
+		const { action } = build();
+		const [first, second] = show(action, [key("first", 0, 0), key("second", 0, 1)]);
+		await action.onWillAppear(visibility("first"));
+		await action.onWillAppear(visibility("second"));
+		expect(texts(first.images.at(-1))).toEqual(["Lighthouse", "DONE"]);
+
+		await action.onDidReceiveSettings(visibility("first", { tab: 2 }));
+		expect(texts(first.images.at(-1))).toEqual(["Paperwork", "WORKING"]);
+		expect(texts(second.images.at(-1))).toEqual(["Lighthouse", "DONE"]);
+
+		// Back to taking the tabs as they come.
+		await action.onDidReceiveSettings(visibility("first", {}));
+		expect(texts(first.images.at(-1))).toEqual(["Lighthouse", "DONE"]);
+		expect(texts(second.images.at(-1))).toEqual(["Paperwork", "WORKING"]);
+	});
+
+	it("forgets what a key was tied to when the key is gone", async () => {
+		const { action } = build();
+		const keys = show(action, [key("first", 0, 0), key("second", 0, 1)]);
+		const second = keys[1];
+		await action.onWillAppear(visibility("first", { tab: 1 }));
+		await action.onWillAppear(visibility("second"));
+		expect(texts(second.images.at(-1))).toEqual(["Paperwork", "WORKING"]);
+
+		keys.shift();
+		await action.onWillDisappear(visibility("first"));
+		expect(texts(second.images.at(-1))).toEqual(["Lighthouse", "DONE"]);
+	});
+
+	it("says which tab a key is tied to while there is no such tab", async () => {
+		const { action } = build();
+		const [first] = show(action, [key("first", 0, 0)]);
+		await action.onWillAppear(visibility("first", { tab: 7 }));
+		expect(texts(first.images.at(-1))).toEqual(["TAB 7"]);
+	});
+
+	it("goes to the tab a key is tied to when it is pressed", async () => {
+		const { action, selected } = build();
+		show(action, [key("first", 0, 0)]);
+		await action.onWillAppear(visibility("first", { tab: 4 }));
+		await action.onKeyDown(press("first").event);
+		expect(selected).toEqual(["session-4"]);
 	});
 
 	it("leaves a key without a tab when there are more keys than tabs with a status", async () => {
@@ -352,5 +472,133 @@ describe("the iTerm Tab action", () => {
 		await action.onWillAppear(visibility("first"));
 		expect(dial.images).toEqual([]);
 		expect(texts(first.images[0])).toEqual(["Lighthouse", "DONE"]);
+	});
+});
+
+/** A stand-in for the page the settings are shown in: the one field, the note under it, and the socket. */
+function settingsPage() {
+	const root = "uk.avantmedia.agent-deck.sdPlugin";
+	const manifest = JSON.parse(readFileSync(`${root}/manifest.json`, "utf8")) as {
+		Actions: { UUID: string; PropertyInspectorPath?: string }[];
+	};
+	const path = manifest.Actions.find((entry) => entry.UUID === ITERM_TAB_ACTION_UUID)?.PropertyInspectorPath ?? "";
+	const html = readFileSync(`${root}/${path}`, "utf8");
+	const script = /<script>([\s\S]*)<\/script>/.exec(html)?.[1] ?? "";
+
+	const listeners: (() => void)[] = [];
+	const options: string[] = /<option value="(\d+)"/.exec(html) ? ["0"] : [];
+	const select = {
+		value: "",
+		disabled: /<select id="tab" disabled>/.test(html),
+		appendChild: (option: { value: string }) => void options.push(option.value),
+		addEventListener: (_: string, listener: () => void) => void listeners.push(listener),
+	};
+	const note = { textContent: "" };
+	const sent: unknown[] = [];
+	const sockets: { url: string; onopen?: () => void; onmessage?: (message: { data: string }) => void }[] = [];
+	class WebSocket {
+		onopen?: () => void;
+		onmessage?: (message: { data: string }) => void;
+		constructor(readonly url: string) {
+			sockets.push(this);
+		}
+
+		send(data: string): void {
+			sent.push(JSON.parse(data));
+		}
+	}
+
+	const window: { connectElgatoStreamDeckSocket?: (...args: string[]) => void } = {};
+	const document = {
+		getElementById: (id: string) => (id === "tab" ? select : note),
+		createElement: () => ({ value: "", textContent: "" }),
+	};
+	new Function("window", "document", "WebSocket", script)(window, document, WebSocket);
+
+	return {
+		html,
+		select,
+		note,
+		options,
+		sent,
+		sockets,
+		/** Does what Stream Deck does when the page has loaded. */
+		connect: (settings: unknown) =>
+			window.connectElgatoStreamDeckSocket?.(
+				"28196",
+				"inspector",
+				"registerPropertyInspector",
+				"{}",
+				JSON.stringify({ action: ITERM_TAB_ACTION_UUID, context: "key-1", payload: { settings } }),
+			),
+		/** Does what the user does when they choose. */
+		choose: (value: string) => {
+			select.value = value;
+			listeners.forEach((listener) => listener());
+		},
+	};
+}
+
+describe("the settings of an iTerm Tab key", () => {
+	it("are a page of the plugin's own, which loads nothing from anywhere else", () => {
+		const { html } = settingsPage();
+		expect(html).not.toMatch(/\b(src|href)\s*=/);
+		expect(html).not.toMatch(/https?:\/\//);
+	});
+
+	it("offer no tab, and every tab a deck has keys for", () => {
+		const { options, select, note } = settingsPage();
+		expect(options).toEqual(Array.from({ length: 33 }, (_, tab) => String(tab)));
+		expect(select.value).toBe("0");
+		expect(note.textContent).toMatch(/reading order/);
+	});
+
+	it("show what the key is set to, and register with Stream Deck where it says", () => {
+		const page = settingsPage();
+		page.connect({ tab: 3 });
+		expect(page.select.value).toBe("3");
+		expect(page.note.textContent).toMatch(/have a status/);
+		expect(page.sockets.map((socket) => socket.url)).toEqual(["ws://127.0.0.1:28196"]);
+
+		// Nothing can be chosen before there is somewhere to send it.
+		expect(page.select.disabled).toBe(true);
+		page.sockets[0].onopen?.();
+		expect(page.select.disabled).toBe(false);
+		expect(page.sent).toEqual([{ event: "registerPropertyInspector", uuid: "inspector" }]);
+	});
+
+	it("show a key with settings that name no tab as automatic", () => {
+		for (const settings of [{}, undefined, { tab: "x" }, { tab: 99 }]) {
+			const page = settingsPage();
+			page.connect(settings);
+			expect(page.select.value).toBe("0");
+		}
+	});
+
+	it("save a choice as settings the action reads, for the key the page is of", () => {
+		const page = settingsPage();
+		page.connect({});
+		page.sockets[0].onopen?.();
+
+		page.choose("4");
+		const saved = page.sent.at(-1) as { payload: unknown };
+		expect(saved).toEqual({ event: "setSettings", action: ITERM_TAB_ACTION_UUID, context: "key-1", payload: { tab: 4 } });
+		expect(pinnedTab(saved.payload)).toBe(4);
+		expect(page.note.textContent).toMatch(/have a status/);
+
+		page.choose("0");
+		const cleared = page.sent.at(-1) as { payload: unknown };
+		expect(cleared.payload).toEqual({});
+		expect(pinnedTab(cleared.payload)).toBeUndefined();
+	});
+
+	it("follow settings that are changed elsewhere", () => {
+		const page = settingsPage();
+		page.connect({});
+		page.sockets[0].onmessage?.({ data: JSON.stringify({ event: "didReceiveSettings", payload: { settings: { tab: 2 } } }) });
+		expect(page.select.value).toBe("2");
+
+		page.sockets[0].onmessage?.({ data: JSON.stringify({ event: "sendToPropertyInspector", payload: { tab: 9 } }) });
+		expect(page.select.value).toBe("2");
 	});
 });

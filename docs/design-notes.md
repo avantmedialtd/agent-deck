@@ -338,7 +338,7 @@ has it reading `6 in flight, 1 waiting`.
 
 **Three more keys, one number each.** Asked for afterwards: a key for the active specs, one for the updated pull
 requests and one for the open ones. They are actions of their own rather than a setting of the SpecForge key, so
-each can be dragged from the list and none needs a property inspector, which the plugin does not have. All four
+each can be dragged from the list and none needs a property inspector, which the plugin did not have then. All four
 draw from one monitor: a switch counts the visible keys of all of them, by the id Stream Deck gives each key, and
 the monitor runs while there is one.
 
@@ -449,12 +449,28 @@ text to the key's width took time by the square of its length.
 **iTerm is not started by being asked.** `tell application` starts an application that is not running. The
 script looks first (`is running`), and reports `off`.
 
-**No key is tied to a tab.** The plugin has no property inspector, so a key cannot be told which tab is its own;
-and a tab has nothing lasting to be told by. Its title is whatever the agent last made of it, its number changes
-when a tab before it is closed, and the id of its session is gone with the session. So the keys are dealt out:
+**Left to themselves, the keys are dealt out.** The plugin had no property inspector, so a key could not be told
+which tab is its own; and a tab has nothing lasting to be told by. Its title is whatever the agent last made of
+it, its number changes when a tab before it is closed, and the id of its session is gone with the session. So:
 the visible ones in reading order, by the coordinates Stream Deck gives each, to the tabs in the order of the tab
 bar. Windows go by their id, which grows as they are opened, not by which is in front: AppleScript lists them
 front first, and a click on another window would otherwise move every tab to another key.
+
+**A key can be tied to a number.** Asked for the same day: to set the index on each key, so that the keys can be
+put in another order than the tabs. A key now has one setting, `tab`: the number of the tab it shows, counted
+from 1 in the order above, among the tabs that have a status. The keys that are left on automatic take, in
+reading order, the numbers no key of their device is tied to. A page of three keys of which one is tied to tab 1
+thus still shows tabs 1, 2 and 3, and not tab 1 twice. Two keys tied to the same number both show it. A tied key
+that has no tab says `TAB 3`, since otherwise nothing tells it from the next empty key while they are arranged.
+The number names a place, not a tab: a key cannot follow a tab that moves, for want of anything to know it by.
+
+**The settings page is the plugin's own.** Elgato's guide recommends its sdpi-components, copied into the plugin
+as one script. For one field that would be the only code in the plugin that is not its own, minified. The page
+is a `<select>` and forty lines instead: Stream Deck calls `connectElgatoStreamDeckSocket` with a port, the page
+registers over a WebSocket to `127.0.0.1` on it, and sends `setSettings` when the choice changes, which reaches
+the action as `didReceiveSettings`. It loads nothing from anywhere. The tests run its script against a stand-in
+for the page and the socket; a browser drew it; it has not been opened in Stream Deck, so how close its colours
+come to Stream Deck's own is a guess.
 
 **Only tabs with a status take a key.** The other reading of "individual tabs", every tab in order, would give a
 shell a key that has nothing to show, and would let a window of shells push the agents off the deck. The price is

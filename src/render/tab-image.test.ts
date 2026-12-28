@@ -229,6 +229,12 @@ describe("renderTabImage", () => {
 		expect(svg).toContain(`<rect x="56" y="92" width="32" height="8" fill="#3b424b"/>`);
 	});
 
+	it("says which tab a key without one is tied to, when it is tied to one", () => {
+		expect(texts(renderTabImage({ kind: "none", number: 3 }))).toEqual(["TAB 3"]);
+		expect(texts(renderTabImage({ kind: "none", number: undefined }))).toEqual(["TAB"]);
+		expect(texts(renderTabImage({ kind: "none", number: Number.NaN }))).toEqual(["TAB"]);
+	});
+
 	it("says what to do when macOS does not let iTerm be asked, legibly", () => {
 		const svg = renderTabImage({ kind: "unreadable", denied: true });
 		expect(texts(svg)).toEqual(["ITERM", "NO ACCESS", "allow in Settings"]);

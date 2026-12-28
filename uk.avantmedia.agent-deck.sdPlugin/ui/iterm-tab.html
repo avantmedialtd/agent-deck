@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>iTerm Tab</title>
+		<!--
+			The settings of one iTerm Tab key: which tab it shows. Written by hand rather than with Elgato's
+			sdpi-components, which would be the one file of somebody else's in the plugin: there is one field here.
+			It talks to Stream Deck the way that library does, over the WebSocket Stream Deck names when it calls
+			connectElgatoStreamDeckSocket.
+		-->
+		<style>
+			html,
+			body {
+				margin: 0;
+				padding: 0;
+			}
+
+			body {
+				background: #2d2d2d;
+				color: #969696;
+				font:
+					12px/1.4 -apple-system,
+					BlinkMacSystemFont,
+					"Segoe UI",
+					sans-serif;
+				padding: 12px 0 8px;
+				-webkit-user-select: none;
+				user-select: none;
+			}
+
+			.item {
+				align-items: center;
+				display: flex;
+				min-height: 32px;
+				padding-right: 16px;
+			}
+
+			.item label {
+				flex: 0 0 94px;
+				margin-right: 11px;
+				text-align: right;
+			}
+
+			.item select {
+				background: #3d3d3d;
+				border: 0;
+				border-radius: 0;
+				color: #d8d8d8;
+				flex: 1 1 auto;
+				font: inherit;
+				min-height: 30px;
+				min-width: 0;
+				padding: 0 6px;
+			}
+
+			.item select:focus {
+				outline: 1px solid #0078ff;
+			}
+
+			.note {
+				margin: 6px 16px 0 105px;
+			}
+		</style>
+	</head>
+	<body>
+		<div class="item">
+			<label for="tab">Tab</label>
+			<select id="tab" disabled>
+				<option value="0">Automatic</option>
+			</select>
+		</div>
+		<p class="note" id="note"></p>
+
+		<script>
+			/** The highest tab a key can be tied to: more than the largest deck has keys. */
+			const MOST = 32;
+
+			const NOTES = {
+				automatic:
+					"The automatic keys of a page show the tabs in reading order, row by row. Tabs that a key is tied to are passed over.",
+				tied: "Counted along the tab bar, among the tabs that have a status. A shell does not count.",
+			};
+
+			const select = document.getElementById("tab");
+			const note = document.getElementById("note");
+			for (let tab = 1; tab <= MOST; tab++) {
+				const option = document.createElement("option");
+				option.value = String(tab);
+				option.textContent = String(tab);
+				select.appendChild(option);
+			}
+
+			/**
+			 * Reads which tab the settings tie the key to.
+			 * @param settings The key's settings.
+			 * @returns The tab, counted from 1; 0 for none.
+			 */
+			function tabOf(settings) {
+				const tab = Number(settings && settings.tab);
+				return Number.isInteger(tab) && tab >= 1 && tab <= MOST ? tab : 0;
+			}
+
+			/**
+			 * Shows a choice.
+			 * @param tab The tab, counted from 1; 0 for none.
+			 */
+			function show(tab) {
+				select.value = String(tab);
+				note.textContent = tab === 0 ? NOTES.automatic : NOTES.tied;
+			}
+
+			show(0);
+
+			// Stream Deck calls this once the page has loaded, with where to connect and what the key is set to.
+			window.connectElgatoStreamDeckSocket = (port, uuid, event, info, actionInfo) => {
+				const about = JSON.parse(actionInfo);
+				show(tabOf(about.payload && about.payload.settings));
+
+				const connection = new WebSocket(`ws://127.0.0.1:${port}`);
+				connection.onopen = () => {
+					connection.send(JSON.stringify({ event, uuid }));
+					select.disabled = false;
+				};
+
+				// The plugin does not change the settings, but another window of Stream Deck may.
+				connection.onmessage = (message) => {
+					const received = JSON.parse(message.data);
+					if (received.event === "didReceiveSettings") {
+						show(tabOf(received.payload && received.payload.settings));
+					}
+				};
+
+				select.addEventListener("change", () => {
+					const tab = tabOf({ tab: select.value });
+					show(tab);
+					connection.send(
+						JSON.stringify({
+							event: "setSettings",
+							action: about.action,
+							context: about.context,
+							payload: tab === 0 ? {} : { tab },
+						}),
+					);
+				});
+			};
+		</script>
+	</body>
+</html>
