@@ -2,6 +2,7 @@ import { ITERM_BUNDLE_ID } from "../config";
 import type { Log } from "../server/hook-server";
 import { run } from "../sessions/processes";
 import { SELECT_SCRIPT } from "./script";
+import { isSessionId } from "./tabs";
 
 /** How precisely a tab was brought to the front. */
 export type SelectResult =
@@ -28,9 +29,11 @@ export type SelectSystem = {
  * @returns How precisely the tab was brought to the front.
  */
 export async function selectITermTab(sessionId: string | undefined, log: Log, system: SelectSystem = { run }): Promise<SelectResult> {
-	if (sessionId !== undefined) {
+	// The id comes from a report of what is in iTerm's tabs. One that is not an id is not handed on, and `--` keeps
+	// `osascript` from reading the one that is as an option.
+	if (sessionId !== undefined && isSessionId(sessionId)) {
 		// Needs the user's leave to control iTerm, like the watching that named the session.
-		const { ok, stdout } = await system.run("/usr/bin/osascript", ["-e", SELECT_SCRIPT, sessionId], 5_000);
+		const { ok, stdout } = await system.run("/usr/bin/osascript", ["-e", SELECT_SCRIPT, "--", sessionId], 5_000);
 		if (ok && stdout.trim() === "session") {
 			return "session";
 		}

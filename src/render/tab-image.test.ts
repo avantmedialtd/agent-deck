@@ -206,6 +206,17 @@ describe("renderTabImage", () => {
 		expect(texts(svg).slice(0, -1).join(" ")).toBe("a b c d e");
 	});
 
+	it("draws a title and a status of any length without taking long over it", () => {
+		const started = performance.now();
+		for (const filler of ["W", "i", "word ", "a-", "日"]) {
+			const svg = renderTabImage(tab(filler.repeat(400_000), filler.repeat(400_000)));
+			expect(texts(svg).length).toBeLessThanOrEqual(5);
+			expect(svg.length).toBeLessThan(4_000);
+		}
+
+		expect(performance.now() - started).toBeLessThan(1_000);
+	});
+
 	it("draws a tab without a title, and one whose title is all spaces", () => {
 		expect(texts(renderTabImage(tab("", "working")))).toEqual(["WORKING"]);
 		expect(texts(renderTabImage(tab("   ", "working")))).toEqual(["WORKING"]);

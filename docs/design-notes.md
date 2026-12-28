@@ -436,6 +436,16 @@ is a program started every minute, not every second. -1743 is that refusal, and 
 A script that hangs, as it does while macOS waits for an answer to its question about access, gives up after ten
 seconds per reading, and is stopped from outside after thirty of silence.
 
+**What a tab says is not trusted.** A title is whatever a program in the tab made it, and that program may be on
+another machine. A review pointed out where that led: a title with the report's separators in it could make a row
+of its own, with a session id of its choosing; and at a press that id went to `osascript` after the script, where
+one beginning with `-e` was read as a second script. Tried: without `--`, `osascript -e ... '-ereturn "x"'` did
+take the argument for a script. So the script takes the separators out of every value before it joins them; a row
+whose session id is not letters, digits, `_` and `-`, beginning with a letter or a digit, is dropped; and the
+press checks the same and puts `--` before the id, which `osascript` honours when the script is given with `-e`.
+Titles and statuses are also cut to 200 characters as they are read, and the image looks at no more: cutting a
+text to the key's width took time by the square of its length.
+
 **iTerm is not started by being asked.** `tell application` starts an application that is not running. The
 script looks first (`is running`), and reports `off`.
 

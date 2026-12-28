@@ -32,6 +32,19 @@ export type ITermReport =
 			number: number;
 	  };
 
+/** The most of a title, and of a status, that is kept, in characters: more than a key can show. */
+const MAX_TEXT_LENGTH = 200;
+
+/**
+ * Tells whether a text can be the id of an iTerm session, which is a UUID. Anything else is not handed to a
+ * command: an id that begins with a dash would be read as an option there.
+ * @param text The text.
+ * @returns `true` for letters, digits, `_` and `-`, the first of them a letter or a digit.
+ */
+export function isSessionId(text: string): boolean {
+	return /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(text);
+}
+
 /**
  * The statuses iTerm knows by name, the most urgent first: the order its Session Status tool sorts by unless told
  * otherwise. A tab with several panes shows the most urgent status any of them has.
@@ -79,13 +92,14 @@ export function parseReport(text: string): ITermReport | undefined {
 		const [window, tab, sessionId, title, status, ...rest] = row.split(FIELD_END);
 		const place = { window: Number(window), tab: Number(tab) };
 
-		// A row that is not what the script writes is one whose title held a separator: nothing to go by.
+		// A row that is not what the script writes is nothing to go by, and one whose session id is not an id may
+		// have been made up by whatever set a title.
 		if (
 			rest.length > 0 ||
 			status === undefined ||
 			!Number.isSafeInteger(place.window) ||
 			!Number.isSafeInteger(place.tab) ||
-			sessionId === "" ||
+			!isSessionId(sessionId) ||
 			status.trim() === ""
 		) {
 			continue;
@@ -95,7 +109,10 @@ export function parseReport(text: string): ITermReport | undefined {
 		const known = found.get(key);
 		// Of two panes with the same status, the first stays: the order is iTerm's own.
 		if (known === undefined || rank(status) < rank(known.best.status)) {
-			found.set(key, { ...place, best: { sessionId, title, status: status.trim() } });
+			found.set(key, {
+				...place,
+				best: { sessionId, title: title.slice(0, MAX_TEXT_LENGTH), status: status.trim().slice(0, MAX_TEXT_LENGTH) },
+			});
 		}
 	}
 
