@@ -253,8 +253,9 @@ in SpecForge until you switch them on there.
 - For the SpecForge key: SpecForge with its local server running, which is either the desktop app with
   *Settings › Web access › Serve the web UI in a browser* switched on (and restarted since), or `specforge-serve`.
   Tested with a build of SpecForge from after 0.30.1. **Updated PRs** needs a SpecForge that keeps what you
-  have read where it can be asked for (`get_pull_request_seen`); with an older one that key shows a dash, and
-  the other three work as before
+  have read where it can be asked for (`get_pull_request_seen`, which
+  [avantmedialtd/specforge#78](https://github.com/avantmedialtd/specforge/pull/78) adds); with an older one that
+  key shows a dash, and the other three work as before
 
 ## Build and link
 
