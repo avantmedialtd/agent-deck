@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { AgentsAction } from "./actions/agents";
 import { ITermTabAction } from "./actions/iterm-tabs";
 import { KeySwitch } from "./actions/key-switch";
-import { ActiveSpecsAction, OpenPullRequestsAction, SpecForgeAction, type SpecForgeKeys, UpdatedPullRequestsAction } from "./actions/specforge";
+import { ActiveSpecsAction, OpenPullRequestsAction, type SpecForgeKeys, UpdatedPullRequestsAction } from "./actions/specforge";
 import { ChatGptUsageAction, ClaudeUsageAction } from "./actions/usage";
 import {
 	HOOK_PATH,
@@ -143,7 +143,7 @@ const specForge = new SpecForgeMonitor({
 	log: specForgeLog,
 });
 
-// Four actions show what the one monitor knows, each its own part of it.
+// Three actions show what the one monitor knows, each its own part of it.
 const specForgeKeys: SpecForgeKeys = {
 	monitor: specForge,
 	keys: new KeySwitch(
@@ -154,7 +154,6 @@ const specForgeKeys: SpecForgeKeys = {
 	log: specForgeLog,
 };
 
-streamDeck.actions.registerAction(new SpecForgeAction(specForgeKeys));
 streamDeck.actions.registerAction(new ActiveSpecsAction(specForgeKeys));
 streamDeck.actions.registerAction(new UpdatedPullRequestsAction(specForgeKeys));
 streamDeck.actions.registerAction(new OpenPullRequestsAction(specForgeKeys));

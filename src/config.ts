@@ -17,9 +17,6 @@ export const CLAUDE_USAGE_ACTION_UUID = `${PLUGIN_UUID}.claude-usage`;
 /** Unique identifier of the "ChatGPT Usage" key action; must match the action `UUID` in the manifest. */
 export const CHATGPT_USAGE_ACTION_UUID = `${PLUGIN_UUID}.chatgpt-usage`;
 
-/** Unique identifier of the "SpecForge" key action; must match the action `UUID` in the manifest. */
-export const SPECFORGE_ACTION_UUID = `${PLUGIN_UUID}.specforge`;
-
 /** Unique identifier of the "Active Specs" key action; must match the action `UUID` in the manifest. */
 export const SPECFORGE_SPECS_ACTION_UUID = `${PLUGIN_UUID}.specforge-specs`;
 

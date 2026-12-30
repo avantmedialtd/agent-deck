@@ -50,8 +50,8 @@ function meters(colour: string): string {
 }
 
 /**
- * Draws the glyph of the SpecForge key, a sheet with a task that is ticked off and one that is not, on a 28-unit
- * grid.
+ * Draws the glyph of the Active Specs key, a sheet with a task that is ticked off and one that is not, on a
+ * 28-unit grid.
  * @param colour Stroke colour.
  * @returns SVG elements.
  */
@@ -187,7 +187,6 @@ for (const [folder, provider] of [
 
 // The SpecForge keys, until the server has answered: what each always shows, without a number.
 for (const [folder, face, draw] of [
-	["specforge", "summary", sheet],
 	["specforge-specs", "specs", sheet],
 	["specforge-updated-prs", "updated", pullRequest],
 	["specforge-open-prs", "open", pullRequest],

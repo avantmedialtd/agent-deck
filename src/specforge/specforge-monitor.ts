@@ -6,7 +6,6 @@ import type { SpecForgeSnapshot } from "../render/specforge-image";
 import type { Log } from "../server/hook-server";
 import { countUpdated, listPullRequests, readBaselines } from "./pull-requests";
 import { events, invoke, parseSettings, type ServerSettings, SpecForgeError } from "./service";
-import { waitingOn } from "./waiting";
 
 /** Options of {@link SpecForgeMonitor}. */
 export type SpecForgeMonitorOptions = {
@@ -65,9 +64,9 @@ type Connection = {
 
 /**
  * Keeps a snapshot of what SpecForge counts: the changes in flight, and of the pull requests it lists how many
- * there are, how many wait on the user and how many SpecForge shows as updated: changed since the user last saw
- * them there. That last number is worked out from the baselines SpecForge keeps, so it follows what is read in
- * SpecForge, in any of its windows or in a browser, and nothing is remembered here.
+ * there are and how many SpecForge shows as updated: changed since the user last saw them there. That last number
+ * is worked out from the baselines SpecForge keeps, so it follows what is read in SpecForge, in any of its windows
+ * or in a browser, and nothing is remembered here.
  *
  * Nothing has to be installed into SpecForge for this, but its desktop app has to serve its web UI, or its
  * standalone server has to run. That server answers the commands its own web UI asks, and offers a stream of
@@ -309,13 +308,11 @@ export class SpecForgeMonitor {
 				return;
 			}
 
-			const waiting = waitingOn(github, bitbucket);
 			const { listed, open, signals } = listPullRequests(github, bitbucket);
 			const baselines = readBaselines(seen);
 			const snapshot: SpecForgeSnapshot = {
 				status: "ok",
 				changes,
-				waiting: waiting.reviewRequested + waiting.changesRequested + waiting.failingChecks,
 				open,
 				updated: baselines && countUpdated(signals, baselines),
 				listed,
@@ -393,10 +390,10 @@ export class SpecForgeMonitor {
 
 		this.#snapshot = snapshot;
 		if (snapshot.status === "ok") {
-			const { changes, waiting, open, updated, listed } = snapshot;
+			const { changes, open, updated, listed } = snapshot;
 			// Which are updated is SpecForge's to say, and an older one does not.
 			const news = updated === undefined ? "updated not told" : `${updated} updated`;
-			const pullRequests = listed ? `${open} open, ${waiting} waiting, ${news}` : "not listed";
+			const pullRequests = listed ? `${open} open, ${news}` : "not listed";
 			this.#options.log.info(`SpecForge: ${changes} in flight; pull requests: ${pullRequests}`);
 		}
 

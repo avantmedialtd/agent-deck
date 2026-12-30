@@ -1,11 +1,6 @@
 import { action, type KeyDownEvent, SingletonAction, type WillAppearEvent, type WillDisappearEvent } from "@elgato/streamdeck";
 
-import {
-	SPECFORGE_ACTION_UUID,
-	SPECFORGE_OPEN_PRS_ACTION_UUID,
-	SPECFORGE_SPECS_ACTION_UUID,
-	SPECFORGE_UPDATED_PRS_ACTION_UUID,
-} from "../config";
+import { SPECFORGE_OPEN_PRS_ACTION_UUID, SPECFORGE_SPECS_ACTION_UUID, SPECFORGE_UPDATED_PRS_ACTION_UUID } from "../config";
 import { toDataUrl } from "../render/key-image";
 import { renderSpecForgeImage, type SpecForgeFace } from "../render/specforge-image";
 import type { Log } from "../server/hook-server";
@@ -34,7 +29,7 @@ export type SpecForgeKeys = {
 /**
  * Key that shows one face of what SpecForge counts. Pressing it brings SpecForge to the front.
  *
- * The four actions below differ in the face alone. They share one monitor, and so one connection to SpecForge,
+ * The three actions below differ in the face alone. They share one monitor, and so one connection to SpecForge,
  * however many of their keys are on the deck.
  */
 class SpecForgeKeyAction extends SingletonAction {
@@ -94,18 +89,7 @@ class SpecForgeKeyAction extends SingletonAction {
 	}
 }
 
-/**
- * Key that shows how many changes SpecForge follows are in flight, and beside them how many pull requests are
- * waiting on the user.
- */
-@action({ UUID: SPECFORGE_ACTION_UUID })
-export class SpecForgeAction extends SpecForgeKeyAction {
-	constructor(shared: SpecForgeKeys) {
-		super("summary", shared);
-	}
-}
-
-/** Key that shows how many changes SpecForge follows are in flight, and nothing else. */
+/** Key that shows how many changes SpecForge follows are in flight. */
 @action({ UUID: SPECFORGE_SPECS_ACTION_UUID })
 export class ActiveSpecsAction extends SpecForgeKeyAction {
 	constructor(shared: SpecForgeKeys) {

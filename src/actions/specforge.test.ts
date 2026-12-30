@@ -1,31 +1,25 @@
 import { readFileSync } from "node:fs";
 
-import type { KeyDownEvent, WillAppearEvent, WillDisappearEvent } from "@elgato/streamdeck";
+import type { KeyDownEvent, SingletonAction, WillAppearEvent, WillDisappearEvent } from "@elgato/streamdeck";
 import { describe, expect, it } from "vitest";
 
-import {
-	SPECFORGE_ACTION_UUID,
-	SPECFORGE_OPEN_PRS_ACTION_UUID,
-	SPECFORGE_SPECS_ACTION_UUID,
-	SPECFORGE_UPDATED_PRS_ACTION_UUID,
-} from "../config";
+import { SPECFORGE_OPEN_PRS_ACTION_UUID, SPECFORGE_SPECS_ACTION_UUID, SPECFORGE_UPDATED_PRS_ACTION_UUID } from "../config";
 import type { SpecForgeSnapshot } from "../render/specforge-image";
 import type { OpenResult } from "../specforge/open";
 import type { SpecForgeMonitor } from "../specforge/specforge-monitor";
 import { KeySwitch } from "./key-switch";
-import { ActiveSpecsAction, OpenPullRequestsAction, SpecForgeAction, type SpecForgeKeys, UpdatedPullRequestsAction } from "./specforge";
+import { ActiveSpecsAction, OpenPullRequestsAction, type SpecForgeKeys, UpdatedPullRequestsAction } from "./specforge";
 
 const LOG = { debug() {}, info() {}, warn() {}, error() {} };
 
-/** The four actions, each with the identifier it is registered under and what it draws of the numbers below. */
+/** The three actions, each with the identifier it is registered under and what it draws of the numbers below. */
 const ACTIONS = [
-	["SpecForge", SpecForgeAction, SPECFORGE_ACTION_UUID, ["SPEC", "4", "PR", "1"]],
 	["Active Specs", ActiveSpecsAction, SPECFORGE_SPECS_ACTION_UUID, ["SPECS", "4"]],
 	["Updated PRs", UpdatedPullRequestsAction, SPECFORGE_UPDATED_PRS_ACTION_UUID, ["UPDATED PRS", "2"]],
 	["Open PRs", OpenPullRequestsAction, SPECFORGE_OPEN_PRS_ACTION_UUID, ["OPEN PRS", "7"]],
 ] as const;
 
-const NUMBERS: SpecForgeSnapshot = { status: "ok", changes: 4, waiting: 1, open: 7, updated: 2, listed: true };
+const NUMBERS: SpecForgeSnapshot = { status: "ok", changes: 4, open: 7, updated: 2, listed: true };
 
 /** Stands in for a monitor, and records what is asked of it. */
 function fakeMonitor(port?: number): { monitor: SpecForgeMonitor; calls: string[]; notify: () => void } {
@@ -67,7 +61,7 @@ function press(): { event: KeyDownEvent; shown: string[] } {
 }
 
 /** Gives an action one visible key, and records the images it is sent. */
-function watch(action: SpecForgeAction, id: string): string[] {
+function watch(action: SingletonAction, id: string): string[] {
 	const images: string[] = [];
 	const key = { id, isKey: () => true, setImage: async (image: string) => void images.push(decodeURIComponent(image)) };
 	Object.defineProperty(action, "actions", { value: [key] });
@@ -222,7 +216,7 @@ describe("the SpecForge actions together", () => {
 
 	it("draw a key again that comes back while another keeps SpecForge watched, although the numbers are the same", async () => {
 		const shared = share();
-		const staying = new SpecForgeAction(shared);
+		const staying = new ActiveSpecsAction(shared);
 		const returning = new OpenPullRequestsAction(shared);
 		watch(staying, "staying");
 		const images = watch(returning, "returning");

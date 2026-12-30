@@ -105,9 +105,9 @@ export function hasNews(before: Signals, now: Signals): boolean {
 /**
  * Reads what SpecForge lists into what the keys count.
  *
- * Only a provider with a list counts, as for the pull requests that wait: one that is switched off, signed out or
- * out of reach has none, and a list kept from an earlier refresh counts as it is. A pull request that is both the
- * user's own and awaiting their review is one pull request.
+ * Only a provider with a list counts: one that is switched off, signed out or out of reach has none, and a list
+ * kept from an earlier refresh counts as it is. A pull request that is both the user's own and awaiting their
+ * review is one pull request.
  * @param github What SpecForge's `get_github_pull_requests` answered; anything else when it answered nothing.
  * @param bitbucket What its `get_bitbucket_pull_requests` answered.
  * @returns The listing.
