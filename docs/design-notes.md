@@ -253,10 +253,13 @@ The brief was to add SpecForge support. [SpecForge](https://github.com/avantmedi
 changes and pull requests across repositories; it was read at its `master` of 27 December 2026, a few commits past
 0.30.1, and a development build of it was running. This is what was made of the brief, and what was found.
 
-**A key of its own, with SpecForge's own two numbers.** SpecForge already says what it wants noticed: the badge
-on its menu-bar icon counts the changes in flight, and its Dashboard has a card called *Waiting on you*. The key
-shows those two. Its usage gauges are on the usage keys already, and it knows nothing about agent sessions, so
-there was nothing to add to the Agents key.
+**Keys of their own, one number each.** SpecForge's usage gauges are on the usage keys already, and it knows
+nothing about agent sessions, so there was nothing to add to the Agents key. The first key, called SpecForge,
+showed the two numbers SpecForge itself wants noticed side by side: the changes in flight, which the badge on its
+menu-bar icon counts, and the pull requests its Dashboard lists as *Waiting on you*. Keys for the active specs, the
+updated pull requests and the open ones were asked for next. On 29 December 2026 the first key was removed as not
+useful: Active Specs shows the changes in flight, and the count of waiting pull requests went with the key, since
+no other shows it. The log lines quoted below are from before that, and still name that count.
 
 **There is no file to read the numbers from.** SpecForge's configuration directory holds its settings, the list
 of workspaces and the review progress. The counts are worked out in the running app, from a cache its file
@@ -290,22 +293,16 @@ something happened while a reading was under way. The server also drops events f
 behind, without saying so, which is what the reading once a minute is for.
 
 **The pull-request commands may be declined.** They are asked for separately from the count, and a `422` for one
-of them counts as an empty list: a SpecForge from before it followed pull requests still shows its changes. Any
-other failure ends the connection, and the key says **OFFLINE** until a whole reading succeeds again: numbers of
-which one may be stale are not shown.
+of them counts as no list from that provider: with a SpecForge from before it followed pull requests, Active Specs
+still shows the changes, and the other two keys show a dash. Any other failure ends the connection, and the key
+says **OFFLINE** until a whole reading succeeds again: numbers of which one may be stale are not shown.
 
-**The waiting count is the Dashboard card's, row for row.** `waiting.ts` follows SpecForge's `reviewQueue.ts`:
-every pull request that awaits the user's review, and of the user's own those with changes requested, or else
-with failing checks. Only a list whose status is `ok` counts, kept from an earlier refresh or not. `disabled` is
-what a provider reads both when it is off and before its first poll, and counts for nothing either way.
+**None of the numbers is amber.** On the Agents key amber means that work stands still until you answer, and the
+whole key takes the colour. A pull request can wait for days; a key lit for days says nothing, and would take from
+the one next to it. So the keys stay dark, and each number has a colour of its own.
 
-**The key does not turn amber.** On the Agents key amber means that work stands still until you answer, and the
-whole key takes the colour. A pull request that awaits review does so for days; a key lit for days says nothing,
-and would take from the one next to it. The number is amber and the key stays dark. The column is called **PR**,
-not **WAIT**, so that the two keys do not use one word for two things.
-
-**The key is the switch**, as with the usage keys: SpecForge is watched while its key is visible, and neither its
-settings nor its server are touched otherwise.
+**The key is the switch**, as with the usage keys: SpecForge is watched while one of its keys is visible, and
+neither its settings nor its server are touched otherwise.
 
 **Nothing known yet is not OFFLINE.** Stream Deck reports a key as gone when its page is left, so paging back
 starts the watching again, and the key is drawn before the server has answered. The numbers from before the page
@@ -341,14 +338,13 @@ SpecForge does not have, and its web server is meant to open no windows on the m
 **Run against the running SpecForge, outside Stream Deck.** The monitor read `4 in flight, 1 waiting`: SpecForge's
 own count, and its one pull request awaiting review on GitHub, with BitBucket switched off. The stream was held
 across a heartbeat. The press brought the development build to the front, from behind another app. The press
-has not been tried against an installed app that serves. The key has since been on a deck, where the plugin's log
-has it reading `6 in flight, 1 waiting`.
+has not been tried against an installed app that serves. The first key was on a deck after that, where the plugin's
+log had it reading `6 in flight, 1 waiting`.
 
-**Three more keys, one number each.** Asked for afterwards: a key for the active specs, one for the updated pull
-requests and one for the open ones. They are actions of their own rather than a setting of the SpecForge key, so
-each can be dragged from the list and none needs a property inspector, which the plugin did not have then. All four
-draw from one monitor: a switch counts the visible keys of all of them, by the id Stream Deck gives each key, and
-the monitor runs while there is one.
+**An action for each number.** The three keys are actions of their own rather than one key with a setting, so each
+can be dragged from the list and none needs a property inspector, which the plugin did not have then. They draw
+from one monitor: a switch counts the visible keys of all of them, by the id Stream Deck gives each key, and the
+monitor runs while there is one.
 
 **"Open" is every pull request SpecForge lists.** Its two lists per provider are the user's own open pull
 requests and the open ones that await their review; SpecForge has no wider list to count. A pull request can be
@@ -387,10 +383,12 @@ another kind ends the connection like any failed reading.
 **Run against both kinds of SpecForge.** Against `specforge-serve` built with the baselines, on a home directory
 of its own so that nothing real was written: `0 in flight; pull requests: not listed`, the baselines read and
 no provider followed. Against the running app, from before them: `7 in flight; pull requests: 5 open, 1 waiting,
-updated not told`. A count above zero was only seen against the stand-in server of the tests.
+updated not told`. A count above zero was only seen against the stand-in server of the tests. On a deck since, the
+log has had it above zero as well.
 
 **No list is not zero.** While SpecForge follows no provider, or neither answers, the two keys that count pull
-requests show a dash. The SpecForge key leaves its PR column out in that case as it always did.
+requests show a dash. Only a list whose status is `ok` counts, kept from an earlier refresh or not. `disabled` is
+what a provider reads both when it is off and before its first poll, and counts for nothing either way.
 
 **The new counts, run against the running SpecForge.** `6 in flight; pull requests: 4 open, 1 waiting, 0
 updated`, against three of the user's own and one awaiting review in its GitHub list, all four distinct. No pull
@@ -485,11 +483,11 @@ shell a key that has nothing to show, and would let a window of shells push the 
 that a tab moves onto the keys when an agent is started in it and off them when it is quit.
 
 **The colours are the deck's, not iTerm's.** iTerm writes *working* in orange and *done* in green. On this deck
-green is work in progress and amber is a prompt, on the Agents key and the SpecForge key alike, and an agent is
-at work most of the time: a row of keys in orange beside one that turns amber to say "answer me" would wear that
-signal out. So *working* is green, *waiting* turns the whole key amber as on the Agents key, and *done* is the
-blue of the Agents key's NEW, which says the same thing: finished, and not looked at. What wants the user is
-filled in, what does not is only written.
+green is work in progress and amber is a prompt, as the Agents key has it, and an agent is at work most of the
+time: a row of keys in orange beside one that turns amber to say "answer me" would wear that signal out. So
+*working* is green, *waiting* turns the whole key amber as on the Agents key, and *done* is the blue of the Agents
+key's NEW, which says the same thing: finished, and not looked at. What wants the user is filled in, what does not
+is only written.
 
 **A title is measured before it is drawn.** Stream Deck's renderer wraps nothing and cannot be asked how wide a
 text comes out, so the image carries the advance widths of Arial Bold for the printable ASCII characters, checked
