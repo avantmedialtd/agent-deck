@@ -478,6 +478,12 @@ the action as `didReceiveSettings`. It loads nothing from anywhere. The tests ru
 for the page and the socket; a browser drew it; it has not been opened in Stream Deck, so how close its colours
 come to Stream Deck's own is a guess.
 
+**A settings page speaks in its own name.** The SDK's reference says that the `context` of `setSettings` and
+`sendToPlugin` is the action instance's. Stream Deck 8.0.0 refuses that: nothing is saved, the page is told
+nothing, and `~/Library/Logs/ElgatoStreamDeck/StreamDeck.log` says `Received messageType 'setSettings' from the
+wrong context`. It wants the id the page registers with, which is what sdpi-components sends. Both settings pages
+had this wrong at first, and their tests with them, since the stand-in for Stream Deck took any context.
+
 **Only tabs with a status take a key.** The other reading of "individual tabs", every tab in order, would give a
 shell a key that has nothing to show, and would let a window of shells push the agents off the deck. The price is
 that a tab moves onto the keys when an agent is started in it and off them when it is quit.

@@ -217,8 +217,9 @@
 				show();
 
 				const connection = new WebSocket(`ws://127.0.0.1:${port}`);
+				// The context is the page's own id: Stream Deck refuses a message that names the key's.
 				const send = (name, payload) =>
-					connection.send(JSON.stringify({ event: name, action: about.action, context: about.context, payload }));
+					connection.send(JSON.stringify({ event: name, action: about.action, context: uuid, payload }));
 
 				connection.onopen = () => {
 					connection.send(JSON.stringify({ event, uuid }));

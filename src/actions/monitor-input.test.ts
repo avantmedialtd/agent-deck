@@ -264,7 +264,7 @@ describe("the settings of a Monitor Input key", () => {
 		expect(socket.url).toBe("ws://127.0.0.1:28196");
 		expect(sent).toEqual([
 			{ event: "registerPropertyInspector", uuid: "inspector" },
-			{ event: "sendToPlugin", action: MONITOR_INPUT_ACTION_UUID, context: "key-1", payload: { event: "listMonitors" } },
+			{ event: "sendToPlugin", action: MONITOR_INPUT_ACTION_UUID, context: "inspector", payload: { event: "listMonitors" } },
 		]);
 	});
 
@@ -279,6 +279,17 @@ describe("the settings of a Monitor Input key", () => {
 		page.set("color", "#f472b6");
 		expect(page.saved()).toEqual({ monitor: "SER1", input: 17, label: "Tower", color: "#f472b6" });
 		expect(readSettings(page.saved())).toEqual({ serial: "SER1", input: 17, label: "Tower", color: "#f472b6" });
+	});
+
+	it("are saved in the name of the page, not of the key, which Stream Deck refuses", () => {
+		const page = settingsPage({});
+		page.set("input", "17");
+		expect(page.sent.at(-1)).toEqual({
+			event: "setSettings",
+			action: MONITOR_INPUT_ACTION_UUID,
+			context: "inspector",
+			payload: { input: 17 },
+		});
 	});
 
 	it("can be entered instead", () => {
