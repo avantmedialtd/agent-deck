@@ -6,7 +6,7 @@ export type Helper<Request, Answer> = {
 	/** Asks one thing; the next only once this is answered. Rejects when the script ends or takes too long. */
 	ask: (request: Request) => Promise<Answer>;
 
-	/** Ends the script. */
+	/** Ends the script, and rejects what has not been answered. */
 	stop: () => void;
 };
 
@@ -77,7 +77,11 @@ export function helperCommand<Request, Answer>(file: string, args: string[], tim
 					waiting = undefined;
 				}
 			},
-			stop: () => void child.kill(),
+			stop: () => {
+				// At once, not when the program is gone: an answer still on its way is no longer wanted.
+				end();
+				child.kill();
+			},
 		};
 	};
 }
