@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Monitor Input</title>
+		<!--
+			The settings of one Monitor Input key: the monitor, its input, and the key's label and colour. The first two
+			and the colour are chosen from a list or, with "Other", entered. Like the page of the iTerm Tab key it is
+			written by hand and loads nothing; see there.
+		-->
+		<style>
+			html,
+			body {
+				margin: 0;
+				padding: 0;
+			}
+
+			body {
+				background: #2d2d2d;
+				color: #969696;
+				font:
+					12px/1.4 -apple-system,
+					BlinkMacSystemFont,
+					"Segoe UI",
+					sans-serif;
+				padding: 12px 0 8px;
+				-webkit-user-select: none;
+				user-select: none;
+			}
+
+			.item {
+				align-items: center;
+				display: flex;
+				min-height: 32px;
+				padding-right: 16px;
+			}
+
+			.item label {
+				flex: 0 0 94px;
+				margin-right: 11px;
+				text-align: right;
+			}
+
+			.item select,
+			.item input {
+				background: #3d3d3d;
+				border: 0;
+				border-radius: 0;
+				box-sizing: border-box;
+				color: #d8d8d8;
+				flex: 1 1 auto;
+				font: inherit;
+				min-height: 30px;
+				min-width: 0;
+				padding: 0 6px;
+			}
+
+			.item input[type="color"] {
+				padding: 3px 6px;
+			}
+
+			.item select:focus,
+			.item input:focus {
+				outline: 1px solid #0078ff;
+			}
+
+			.item[hidden] {
+				display: none;
+			}
+
+			.note {
+				margin: 6px 16px 0 105px;
+			}
+		</style>
+	</head>
+	<body>
+		<div class="item">
+			<label for="monitor">Monitor</label>
+			<select id="monitor" disabled></select>
+		</div>
+		<div class="item" id="monitor-item" hidden>
+			<label for="monitor-other">Serial number</label>
+			<input id="monitor-other" type="text" maxlength="64" spellcheck="false" />
+		</div>
+		<div class="item">
+			<label for="input">Input</label>
+			<select id="input" disabled></select>
+		</div>
+		<div class="item" id="input-item" hidden>
+			<label for="input-other">Input code</label>
+			<input id="input-other" type="number" min="1" max="65535" step="1" />
+		</div>
+		<div class="item">
+			<label for="label">Label</label>
+			<input id="label" type="text" maxlength="40" placeholder="The input's name" disabled />
+		</div>
+		<div class="item">
+			<label for="color">Colour</label>
+			<select id="color" disabled></select>
+		</div>
+		<div class="item" id="color-item" hidden>
+			<label for="color-other">Own colour</label>
+			<input id="color-other" type="color" />
+		</div>
+		<p class="note" id="note"></p>
+
+		<script>
+			/** The value of the entry that lets a setting be entered rather than chosen. */
+			const OTHER = "other";
+
+			/** How long after a keystroke a serial number or a code is taken for entered, in milliseconds. */
+			const TYPING_MS = 400;
+
+			/** The colour of a key that has not been given one; the plugin has the same. */
+			const DEFAULT_COLOR = "#58a6ff";
+
+			/** What can be chosen, as value and text. The monitors are added once the plugin has named them. */
+			const CHOICES = {
+				monitor: [["", "Choose\u2026"]],
+				input: [
+					["", "Choose\u2026"],
+					["15", "DisplayPort 1 (15)"],
+					["16", "DisplayPort 2 (16)"],
+					["17", "HDMI 1 (17)"],
+					["18", "HDMI 2 (18)"],
+					["19", "USB-C, BenQ (19)"],
+					["27", "USB-C (27)"],
+				],
+				color: [
+					[DEFAULT_COLOR, "Blue"],
+					["#3fd97f", "Green"],
+					["#2dd4bf", "Teal"],
+					["#a78bfa", "Purple"],
+					["#f472b6", "Pink"],
+					["#f85149", "Red"],
+					["#f5a623", "Amber"],
+					["#e6edf3", "White"],
+				],
+			};
+
+			const NOTES = {
+				missing: "m1ddc is not installed, and the key needs it: brew install m1ddc",
+				failed: "The monitors could not be listed. A serial number can still be entered.",
+				none: "No monitor was found. A serial number can still be entered.",
+				code: "The code of the input on screen: m1ddc display serial=\u2026 get input",
+			};
+
+			const NAMES = Object.keys(CHOICES);
+			const element = (id) => document.getElementById(id);
+
+			/** What the key is set to. */
+			let settings = {};
+
+			/** The settings for which "Other" was chosen, so that they stay open whatever is entered. */
+			const entered = new Set();
+
+			/** What the plugin said about the monitors; empty until it has. */
+			let found = { outcome: "", monitors: [] };
+
+			/**
+			 * Gets a setting as the lists have it.
+			 * @param name The setting.
+			 * @returns Its value; an empty text for none.
+			 */
+			function valueOf(name) {
+				const value = settings[name];
+				return value === undefined || value === null || value === "" ? (name === "color" ? DEFAULT_COLOR : "") : String(value);
+			}
+
+			/**
+			 * Fills a list.
+			 * @param name The setting.
+			 * @param choices What can be chosen, as value and text.
+			 */
+			function fill(name, choices) {
+				element(name).replaceChildren(
+					...[...choices, [OTHER, "Other\u2026"]].map(([value, text]) => {
+						const option = document.createElement("option");
+						option.value = value;
+						option.textContent = text;
+						return option;
+					}),
+				);
+			}
+
+			/** Shows what the key is set to. A field that is being typed in is left alone. */
+			function show() {
+				for (const name of NAMES) {
+					const value = valueOf(name);
+					const listed = Array.from(element(name).children).some((option) => option.value === value);
+					const open = entered.has(name) || !listed;
+					element(name).value = open ? OTHER : value;
+					element(`${name}-item`).hidden = !open;
+					if (document.activeElement !== element(`${name}-other`)) {
+						element(`${name}-other`).value = value;
+					}
+				}
+
+				if (document.activeElement !== element("label")) {
+					element("label").value = settings.label || "";
+				}
+
+				const problem = found.outcome === "ok" && found.monitors.length === 0 ? "none" : found.outcome;
+				element("note").textContent = NOTES[problem] || (element("input-item").hidden ? "" : NOTES.code);
+			}
+
+			for (const name of NAMES) {
+				fill(name, CHOICES[name]);
+			}
+
+			show();
+
+			// Stream Deck calls this once the page has loaded, with where to connect and what the key is set to.
+			window.connectElgatoStreamDeckSocket = (port, uuid, event, info, actionInfo) => {
+				const about = JSON.parse(actionInfo);
+				settings = { ...(about.payload && about.payload.settings) };
+				show();
+
+				const connection = new WebSocket(`ws://127.0.0.1:${port}`);
+				const send = (name, payload) =>
+					connection.send(JSON.stringify({ event: name, action: about.action, context: about.context, payload }));
+
+				connection.onopen = () => {
+					connection.send(JSON.stringify({ event, uuid }));
+					send("sendToPlugin", { event: "listMonitors" });
+					for (const name of [...NAMES, "label"]) {
+						element(name).disabled = false;
+					}
+				};
+
+				connection.onmessage = (message) => {
+					const received = JSON.parse(message.data);
+					const payload = received.payload || {};
+					if (received.event === "didReceiveSettings") {
+						settings = { ...payload.settings };
+						show();
+					} else if (received.event === "sendToPropertyInspector" && payload.event === "monitors") {
+						found = payload;
+						fill("monitor", [
+							...CHOICES.monitor,
+							...found.monitors.map(({ serial, name }) => [serial, `${name} (${serial})`]),
+						]);
+						show();
+					}
+				};
+
+				/**
+				 * Changes a setting, and saves them all.
+				 * @param name The setting.
+				 * @param value Its new value; `undefined` for none.
+				 */
+				const save = (name, value) => {
+					settings = { ...settings, [name]: value };
+					send("setSettings", settings);
+					show();
+				};
+
+				/** Makes of a text what the plugin reads: a number for an input, and nothing for what is none. */
+				const parse = (name, text) => {
+					const value = text.trim();
+					if (name !== "input") {
+						return value === "" ? undefined : value;
+					}
+
+					const code = Number(value);
+					return Number.isInteger(code) && code >= 1 && code <= 65535 ? code : undefined;
+				};
+
+				for (const name of NAMES) {
+					element(name).addEventListener("change", () => {
+						const { value } = element(name);
+						if (value === OTHER) {
+							// Nothing is saved yet: what was chosen stands until something else is entered.
+							entered.add(name);
+							show();
+							element(`${name}-other`).focus();
+						} else {
+							entered.delete(name);
+							save(name, parse(name, value));
+						}
+					});
+
+					const other = element(`${name}-other`);
+					let typing;
+					const enter = () => {
+						clearTimeout(typing);
+						// The field stays open, also when what is in it is one of the listed values or nothing.
+						entered.add(name);
+						save(name, parse(name, other.value));
+					};
+
+					other.addEventListener("change", enter);
+					if (name !== "color") {
+						// Saved without leaving the field too, since a press of the key does not leave it.
+						other.addEventListener("input", () => {
+							clearTimeout(typing);
+							typing = setTimeout(enter, TYPING_MS);
+						});
+					}
+				}
+
+				element("label").addEventListener("input", () => save("label", parse("label", element("label").value)));
+			};
+		</script>
+	</body>
+</html>

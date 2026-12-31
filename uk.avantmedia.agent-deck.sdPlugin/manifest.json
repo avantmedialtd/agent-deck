@@ -125,6 +125,24 @@
 			]
 		},
 		{
+			"Name": "Monitor Input",
+			"UUID": "uk.avantmedia.agent-deck.monitor-input",
+			"Icon": "imgs/actions/monitor-input/icon",
+			"PropertyInspectorPath": "ui/monitor-input.html",
+			"Tooltip": "Switches a monitor to one of its inputs, and its KVM switch along with it. Add one key per input, each with its own label and colour. The key of the input on screen is filled in. Needs m1ddc.",
+			"Controllers": [
+				"Keypad"
+			],
+			"UserTitleEnabled": false,
+			"SupportedInMultiActions": false,
+			"States": [
+				{
+					"Image": "imgs/actions/monitor-input/key",
+					"ShowTitle": false
+				}
+			]
+		},
+		{
 			"Name": "Tile Window",
 			"UUID": "uk.avantmedia.agent-deck.tile-window",
 			"Icon": "imgs/actions/tile-window/icon",
@@ -175,7 +193,7 @@
 	"Category": "Agent Deck",
 	"CategoryIcon": "imgs/plugin/category-icon",
 	"CodePath": "bin/plugin.js",
-	"Description": "Shows how many Claude Code and OpenCode sessions are running and how many are waiting on you, what each iTerm tab says about itself, how much of your Claude and ChatGPT usage limits is spent, and how many changes and pull requests SpecForge has for you. One dial tiles the active window, another switches between applications.",
+	"Description": "Shows how many Claude Code and OpenCode sessions are running and how many are waiting on you, what each iTerm tab says about itself, how much of your Claude and ChatGPT usage limits is spent, and how many changes and pull requests SpecForge has for you. Keys switch a monitor, and its KVM switch, between inputs. One dial tiles the active window, another switches between applications.",
 	"Icon": "imgs/plugin/marketplace",
 	"SDKVersion": 3,
 	"Software": {
