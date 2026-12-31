@@ -85,8 +85,11 @@ const PALETTE = {
 	},
 };
 
+/** Label of the weekly window, whose row is always the last. */
+const WEEK_LABEL = "wk";
+
 /** The windows shown until the first reading arrives, and by the image Stream Deck shows before the plugin draws. */
-const PLACEHOLDER_LABELS = ["5h", "wk"];
+const PLACEHOLDER_LABELS = ["5h", WEEK_LABEL];
 
 /**
  * Says how long it is until a window starts over, for a window that is used up.
@@ -134,6 +137,18 @@ export function elapsedFraction(
 export function segmentsOf(windowSecs: number): number {
 	const unit = windowSecs <= 24 * 3600 ? 3600 : 86_400;
 	return Math.max(1, Math.round(windowSecs / unit));
+}
+
+/**
+ * Picks the windows a key shows, from top to bottom: in the order given, but with the weekly one at the bottom.
+ * When there are more than fit, the weekly one keeps its row and the last of the others are left out.
+ * @param windows The windows of a reading.
+ * @returns At most {@link MAX_USAGE_ROWS} windows.
+ */
+function rowsOf(windows: UsageWindow[]): UsageWindow[] {
+	const week = windows.filter((window) => window.label === WEEK_LABEL).slice(0, 1);
+	const others = windows.filter((window) => window.label !== WEEK_LABEL);
+	return [...others.slice(0, MAX_USAGE_ROWS - week.length), ...week];
 }
 
 /**
@@ -195,7 +210,8 @@ function rect(x: number, y: number, width: number, height: number, fill: string)
 }
 
 /**
- * Renders a usage key as an SVG: one row per window, each a bar that fills up as the limit is spent.
+ * Renders a usage key as an SVG: one row per window, each a bar that fills up as the limit is spent. The weekly
+ * window is always at the bottom.
  *
  * Over the bar lies the window's time axis: a tick per hour or day, and a white marker at the present moment. The
  * fill is what has been spent and the marker is how much time has passed, so a fill that reaches past the marker
@@ -222,7 +238,7 @@ export function renderUsageImage(provider: UsageProvider, snapshot: UsageSnapsho
 		body = line(centre, 92, "middle", 24, palette.label, "NO DATA");
 	} else {
 		const rows: (UsageWindow | string)[] =
-			snapshot.status === "ok" ? snapshot.windows.slice(0, MAX_USAGE_ROWS) : PLACEHOLDER_LABELS;
+			snapshot.status === "ok" ? rowsOf(snapshot.windows) : PLACEHOLDER_LABELS;
 		// Rows share the space evenly, but a single one is not blown up to fill it.
 		const count = Math.max(2, rows.length);
 		const fontSize = count === 2 ? 22 : count === 3 ? 17 : 14;

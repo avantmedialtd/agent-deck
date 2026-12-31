@@ -232,7 +232,7 @@ none. A reset time is only taken in RFC 3339's form, since `Date.parse` accepts 
 
 **`five_hour` can be `null`.** The account the key was tried with has no 5-hour window at all: the answer held
 `"five_hour": null`, a `seven_day` window, and `limits` with a `weekly_all` and a `weekly_scoped` entry. The key
-then shows the weekly row and the model's row, which is why rows are laid out by their number rather than fixed
+then shows the model's row and the weekly row, which is why rows are laid out by their number rather than fixed
 at two.
 
 **The answer holds far more than is read.** About forty top-level fields, most of them with code names. Only
