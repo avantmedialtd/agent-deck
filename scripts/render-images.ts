@@ -102,6 +102,18 @@ function tabs(colour: string): string {
 }
 
 /**
+ * Draws the glyph of the Tile Window dial, a screen of which one half is filled, on a 28-unit grid.
+ * @param colour Stroke and fill colour.
+ * @returns SVG elements.
+ */
+function halves(colour: string): string {
+	return (
+		`<rect x="3" y="5" width="22" height="18" rx="3.5" fill="none" stroke="${colour}" stroke-width="2.2"/>` +
+		`<rect x="14" y="8" width="8" height="12" rx="1" fill="${colour}"/>`
+	);
+}
+
+/**
  * Wraps a glyph in a square, monochrome icon, as Stream Deck expects for action and category icons.
  * @param size Edge of the icon in pixels.
  * @param draw Draws the glyph in a colour.
@@ -196,3 +208,9 @@ for (const [folder, face, draw] of [
 	writePng(`actions/${folder}/key.png`, unreadKey, SPECFORGE_IMAGE_SIZE / 2);
 	writePng(`actions/${folder}/key@2x.png`, unreadKey, SPECFORGE_IMAGE_SIZE);
 }
+
+// The Tile Window dial. It draws on the touch strip; the key image only stands for it in Stream Deck's own window.
+const tileKey = `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 28 28">${halves("#e6edf3")}</svg>`;
+writeSvg("actions/tile-window/icon.svg", icon(20, halves));
+writePng("actions/tile-window/key.png", tileKey, 72);
+writePng("actions/tile-window/key@2x.png", tileKey, 144);

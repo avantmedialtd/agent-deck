@@ -6,6 +6,7 @@ import { AgentsAction } from "./actions/agents";
 import { ITermTabAction } from "./actions/iterm-tabs";
 import { KeySwitch } from "./actions/key-switch";
 import { ActiveSpecsAction, OpenPullRequestsAction, type SpecForgeKeys, UpdatedPullRequestsAction } from "./actions/specforge";
+import { TileAction } from "./actions/tile";
 import { ChatGptUsageAction, ClaudeUsageAction } from "./actions/usage";
 import {
 	HOOK_PATH,
@@ -27,6 +28,7 @@ import {
 	SPECFORGE_SETTLE_MS,
 	SPECFORGE_SILENCE_TIMEOUT_MS,
 	STATE_PATH,
+	TILE_TIMEOUT_MS,
 	UNTRACKED_SESSION_TTL_MS,
 	USAGE_BACKOFF_MS,
 	USAGE_MAX_BACKOFF_MS,
@@ -49,6 +51,8 @@ import { SessionViewers } from "./sessions/viewers";
 import { openSpecForge } from "./specforge/open";
 import { settingsPath } from "./specforge/service";
 import { SpecForgeMonitor } from "./specforge/specforge-monitor";
+import { tileHelper } from "./tiling/helper";
+import { Tiler } from "./tiling/tiler";
 import { chatGptUsage } from "./usage/chatgpt";
 import { claudeConfigDir, claudeUsage } from "./usage/claude";
 import type { UsageSource } from "./usage/types";
@@ -174,6 +178,10 @@ streamDeck.actions.registerAction(
 		log: iTermLog,
 	}),
 );
+
+// The script that moves windows only runs while a Tile Window dial is on the deck.
+const tilingLog = log.createScope("Tiling");
+streamDeck.actions.registerAction(new TileAction(new Tiler(tileHelper(TILE_TIMEOUT_MS), tilingLog), tilingLog));
 
 viewers.start();
 server.start();

@@ -501,6 +501,22 @@ working, 1 idle`; after it was stopped no script was left. The script that a pre
 that select: it found a session by its id, and found none for an id that does not exist. The keys have not been on
 a deck, and neither *waiting* nor *error* was seen in a tab.
 
+## Tiling windows
+
+Observed with macOS 27.3 and two displays.
+
+**The accessibility API is called directly, not through System Events.** System Events took half a second to a
+second to say where the active window is, and needs an Automation permission besides Accessibility. The API itself
+answers in milliseconds. JavaScript for Automation reaches it once the functions are declared with
+`ObjC.bindFunction`.
+
+**The script runs an event loop as a faceless application.** `NSWorkspace` and `NSScreen` follow the active
+application and the displays only in a program that does. Without it, `visibleFrame` also left out the menu bar of
+the second display.
+
+**Where a window was put is remembered.** A terminal rounds its windows to whole characters, and some windows have
+a least width above half a display, so a window's frame alone does not always tell which half it is in.
+
 ## Stream Deck
 
 **Node.js 24.** The docs require Node.js 24 or later for development, and the manifest's `Nodejs.Version`

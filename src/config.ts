@@ -29,6 +29,9 @@ export const SPECFORGE_OPEN_PRS_ACTION_UUID = `${PLUGIN_UUID}.specforge-open-prs
 /** Unique identifier of the "iTerm Tab" key action; must match the action `UUID` in the manifest. */
 export const ITERM_TAB_ACTION_UUID = `${PLUGIN_UUID}.iterm-tab`;
 
+/** Unique identifier of the "Tile Window" dial action; must match the action `UUID` in the manifest. */
+export const TILE_ACTION_UUID = `${PLUGIN_UUID}.tile-window`;
+
 /** How each usage key names its provider: its heading, and the program to sign in with. */
 export const USAGE_PROVIDERS = {
 	claude: { title: "CLAUDE", signInWith: "Claude Code" },
@@ -166,3 +169,12 @@ export const ITERM_MAX_RETRY_MS = 60_000;
  * milliseconds. It reports at every reading, and gives iTerm ten seconds to answer, twice.
  */
 export const ITERM_SILENCE_TIMEOUT_MS = 30_000;
+
+/**
+ * How long moving a window may take before the script that does it is taken for stuck, in milliseconds. It gives an
+ * application one second to answer each question.
+ */
+export const TILE_TIMEOUT_MS = 5_000;
+
+/** How long the touch strip shows where a window went, in milliseconds. */
+export const TILE_SHOW_MS = 2_000;

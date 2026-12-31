@@ -1,6 +1,6 @@
 # Agent Deck
 
-A Stream Deck plugin with seven keys:
+A Stream Deck plugin with seven keys and a dial:
 
 - **Agents** shows live how many Claude Code and OpenCode sessions on this Mac are running, how many are
   waiting on you, and how many have answered while you were not looking.
@@ -10,6 +10,8 @@ A Stream Deck plugin with seven keys:
 - **Active Specs**, **Updated PRs** and **Open PRs** each show one number from
   [SpecForge](https://github.com/avantmedialtd/specforge): the changes in flight, the pull requests that changed
   since you last read them, and the open ones.
+- **Tile Window**, for the dials of a Stream Deck +, puts the active window in the half of the screen you turn it
+  towards, and on to the next display.
 
 ## The Agents key
 
@@ -110,6 +112,22 @@ connection to SpecForge.
   [Requirements](#requirements).
 - **Press** a key to bring SpecForge to the front. Pressing Updated PRs marks nothing as read: that is done by
   reading the pull request there.
+
+## The Tile Window dial
+
+Turn the dial right, and the active window fills the right half of the display it is on; turn it left, and it
+fills the left half. Keep turning and it goes on to the next half in that direction: from the right half of one
+display to the left half of the display beside it, and so on to the outermost half, where it stops.
+
+- Each click of the dial is one step.
+- The displays are gone through from left to right as they are arranged in *System Settings › Displays*, and from
+  top to bottom where one is right above another.
+- The menu bar and the Dock are left free.
+- An application that will not make its window as narrow as a half keeps its width. The window then lies against
+  the outer edge of its half, and stays on its display.
+- For two seconds after a turn the touch strip shows the displays and the half the window went to. **NO WINDOW**
+  means that there is none to move, or only one in full screen; **NO ACCESS** that macOS does not let Stream Deck
+  move windows: see [Troubleshooting](#troubleshooting).
 
 ## How it works
 
@@ -295,6 +313,12 @@ a local server, and that server answers the plugin the way it answers the web UI
 Pull requests are only counted for a provider that SpecForge follows: GitHub and BitBucket tracking are both off
 in SpecForge until you switch them on there.
 
+### Tiling
+
+A script (`osascript`) finds and moves the active window through macOS's accessibility API. It stays while a Tile
+Window dial is on a visible page, since starting it takes a third of a second, and does nothing until the dial is
+turned. It reads the frame of the active window and whether it is in full screen, not its title or its contents.
+
 ## Requirements
 
 - macOS, Stream Deck 7.1 or later
@@ -304,6 +328,8 @@ in SpecForge until you switch them on there.
   tested with 2.6.6. OpenCode 1 is not supported
 - For the iTerm Tab keys: an iTerm that keeps a status per session; tested with 3.7.7. Stream Deck has to be
   allowed to control iTerm, which macOS asks about the first time, as it does at a press of the Agents key
+- For the Tile Window dial: a Stream Deck with dials, and Stream Deck allowed under *Accessibility*, which macOS
+  asks about at the first turn unless it already is
 - For the usage keys: Claude Code signed in with a Claude subscription, and the Codex CLI signed in with ChatGPT.
   Neither key works with an API key
 - For the SpecForge keys: SpecForge with its local server running, which is either the desktop app with
@@ -323,7 +349,7 @@ npm run link         # streamdeck link: installs the plugin into Stream Deck as 
 ```
 
 Then drag **Agents**, **iTerm Tab**, **Claude Usage**, **ChatGPT Usage**, **Active Specs**, **Updated PRs** or
-**Open PRs** from the *Agent Deck* category onto a key.
+**Open PRs** from the *Agent Deck* category onto a key, or **Tile Window** onto a dial.
 
 `npm run watch` rebuilds on change and restarts the plugin, without type-checking and with source maps;
 `npm run restart` restarts it; `npm run unlink` removes it from Stream Deck.
@@ -440,6 +466,10 @@ When nothing could be opened the key shows a warning. A press marks nothing as r
 - **An iTerm Tab key says NO DATA**: the log says `Not watching iTerm: it could not be asked (error ...)`, with
   AppleScript's number for what went wrong, or that the script ended or went silent.
 
+- **The Tile Window dial says NO ACCESS**: allow Stream Deck under *System Settings › Privacy & Security ›
+  Accessibility*, and turn the dial again.
+- **The Tile Window dial says FAILED**: the log says why, after `Could not move the active window`.
+
 - **A usage key says SIGN IN**: the tool is not signed in, or its token has expired. The plugin never renews a
   token; the tools renew their own when they are used, so run `claude` or `codex`. The log says
   `Claude's usage: no usable credentials` when no token was found, and `unauthenticated` when the provider refused
@@ -520,6 +550,10 @@ When nothing could be opened the key shows a warning. A press marks nothing as r
   has been drawn by a browser and run against a stand-in for Stream Deck in the tests, not opened in Stream Deck.
 - Tabs of a tmux integration window, and sessions iTerm has buried, were not tried.
 
+- The Tile Window dial has not been on a deck. Its script and what drives it were run outside Stream Deck, on two
+  displays side by side, against windows made for the purpose. Displays above one another, and displays that are
+  connected or rearranged while the script runs, were not tried.
+
 - The usage endpoints are not documented and may change. An answer the plugin cannot read shows as **NO DATA**.
 - The usage keys do not use a proxy, and trust the certificate authorities that come with Node.js, not those added
   to the Mac's keychain: on a network that inspects TLS they stay at **NO DATA**.
@@ -557,7 +591,7 @@ When nothing could be opened the key shows a warning. A press marks nothing as r
 ## Development
 
 ```sh
-npm test             # unit tests: session state machines, reaper, viewers, process lookup, settings merge, iTerm, usage, SpecForge, key images
+npm test             # unit tests: session state machines, reaper, viewers, process lookup, settings merge, iTerm, usage, SpecForge, tiling, key images
 npm run typecheck
 npm run images       # regenerates the static images; needs rsvg-convert (brew install librsvg)
 npm run pack         # packages the built plugin as dist/uk.avantmedia.agent-deck.streamDeckPlugin
@@ -587,6 +621,9 @@ Every pull request and every push to `main` is tested, built, validated and pack
 | `src/specforge/pull-requests.ts` | How many pull requests are open, and which have changed since you last looked; no I/O |
 | `src/specforge/open.ts` | Bringing SpecForge to the front, in its app or in the browser |
 | `src/actions/specforge.ts`, `src/render/specforge-image.ts` | The three SpecForge key actions and their images |
+| `src/tiling/plan.ts` | Which half of which display a turn of the dial takes a window to; no I/O |
+| `src/tiling/tiler.ts`, `helper.ts`, `script.ts` | Moving the active window, with a script that stays; knows nothing about Stream Deck |
+| `src/actions/tile.ts`, `src/render/tile-image.ts` | The Tile Window dial action and its image on the touch strip |
 | `src/actions/key-switch.ts` | Watching while a key of any of several actions is visible |
 | `src/actions/key-painter.ts` | Sending an image to the keys that do not show it yet, one image for all or one for each |
 | `src/focus/focus.ts` | Bringing a session to the front, in a desktop app or in its terminal |
