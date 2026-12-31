@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { helperCommand, type StartTileHelper, type TileAnswer, type TileRequest } from "./helper";
+import type { StartTileHelper, TileAnswer, TileRequest } from "./helper";
 import type { Rect } from "./plan";
 import { Tiler } from "./tiler";
 
@@ -79,27 +79,5 @@ describe("Tiler", () => {
 		tiler.stop();
 		tiler.stop();
 		expect(state.stops).toBe(1);
-	});
-});
-
-describe("helperCommand", () => {
-	const node = (program: string, timeoutMs = 5_000, onEnd = (): void => {}) =>
-		helperCommand(process.execPath, ["-e", program], timeoutMs)(onEnd);
-
-	it("answers what is asked, also before the program is ready", async () => {
-		const helper = node(`console.log('{"ready":true}');
-			require("readline").createInterface({ input: process.stdin }).on("line", (l) => console.log(JSON.stringify({ none: JSON.parse(l).do })));`);
-		expect(await helper.ask({ do: "look" })).toEqual({ none: "look" });
-		expect(await helper.ask({ do: "look" })).toEqual({ none: "look" });
-		helper.stop();
-	});
-
-	it("rejects when the program ends, cannot be started, or does not answer, and says that it ended", async () => {
-		await expect(node("process.exit(0)").ask({ do: "look" })).rejects.toThrow("ended");
-		await expect(helperCommand("/nowhere/no-such-program", [], 5_000)(() => {}).ask({ do: "look" })).rejects.toThrow("ended");
-		let ended = (): void => {};
-		const end = new Promise<void>((resolve) => (ended = resolve));
-		await expect(node("setInterval(() => {}, 1000)", 100, ended).ask({ do: "look" })).rejects.toThrow("did not answer");
-		await end;
 	});
 });

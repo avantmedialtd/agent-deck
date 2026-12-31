@@ -32,6 +32,9 @@ export const ITERM_TAB_ACTION_UUID = `${PLUGIN_UUID}.iterm-tab`;
 /** Unique identifier of the "Tile Window" dial action; must match the action `UUID` in the manifest. */
 export const TILE_ACTION_UUID = `${PLUGIN_UUID}.tile-window`;
 
+/** UUID of the Switch App action. Must match the manifest. */
+export const SWITCH_ACTION_UUID = `${PLUGIN_UUID}.switch-app`;
+
 /** How each usage key names its provider: its heading, and the program to sign in with. */
 export const USAGE_PROVIDERS = {
 	claude: { title: "CLAUDE", signInWith: "Claude Code" },
@@ -178,3 +181,15 @@ export const TILE_TIMEOUT_MS = 5_000;
 
 /** How long the touch strip shows where a window went, in milliseconds. */
 export const TILE_SHOW_MS = 2_000;
+
+/**
+ * How long the Switch App dial rests before the application it stopped at comes to the front, in milliseconds:
+ * long enough to read a name between two clicks.
+ */
+export const SWITCH_SETTLE_MS = 600;
+
+/** How long the touch strip shows which application came to the front, in milliseconds. */
+export const SWITCH_SHOW_MS = 2_000;
+
+/** How long the script that knows the applications may take to answer before it is taken for stuck, in milliseconds. */
+export const SWITCH_TIMEOUT_MS = 5_000;

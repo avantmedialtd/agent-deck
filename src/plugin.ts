@@ -6,6 +6,7 @@ import { AgentsAction } from "./actions/agents";
 import { ITermTabAction } from "./actions/iterm-tabs";
 import { KeySwitch } from "./actions/key-switch";
 import { ActiveSpecsAction, OpenPullRequestsAction, type SpecForgeKeys, UpdatedPullRequestsAction } from "./actions/specforge";
+import { SwitchAppAction } from "./actions/switch-app";
 import { TileAction } from "./actions/tile";
 import { ChatGptUsageAction, ClaudeUsageAction } from "./actions/usage";
 import {
@@ -28,6 +29,9 @@ import {
 	SPECFORGE_SETTLE_MS,
 	SPECFORGE_SILENCE_TIMEOUT_MS,
 	STATE_PATH,
+	SWITCH_SETTLE_MS,
+	SWITCH_SHOW_MS,
+	SWITCH_TIMEOUT_MS,
 	TILE_TIMEOUT_MS,
 	UNTRACKED_SESSION_TTL_MS,
 	USAGE_BACKOFF_MS,
@@ -51,6 +55,9 @@ import { SessionViewers } from "./sessions/viewers";
 import { openSpecForge } from "./specforge/open";
 import { settingsPath } from "./specforge/service";
 import { SpecForgeMonitor } from "./specforge/specforge-monitor";
+import { activateApp } from "./switcher/activate";
+import { switchHelper } from "./switcher/helper";
+import { Switcher } from "./switcher/switcher";
 import { tileHelper } from "./tiling/helper";
 import { Tiler } from "./tiling/tiler";
 import { chatGptUsage } from "./usage/chatgpt";
@@ -182,6 +189,21 @@ streamDeck.actions.registerAction(
 // The script that moves windows only runs while a Tile Window dial is on the deck.
 const tilingLog = log.createScope("Tiling");
 streamDeck.actions.registerAction(new TileAction(new Tiler(tileHelper(TILE_TIMEOUT_MS), tilingLog), tilingLog));
+
+// The script that knows the running applications only runs while a Switch App dial is on the deck.
+const switchingLog = log.createScope("Switching");
+streamDeck.actions.registerAction(
+	new SwitchAppAction(
+		new Switcher({
+			startHelper: switchHelper(SWITCH_TIMEOUT_MS),
+			activate: activateApp,
+			settleMs: SWITCH_SETTLE_MS,
+			showMs: SWITCH_SHOW_MS,
+			log: switchingLog,
+		}),
+		switchingLog,
+	),
+);
 
 viewers.start();
 server.start();

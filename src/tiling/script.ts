@@ -1,3 +1,5 @@
+import { SERVE_SCRIPT } from "../osascript/serve";
+
 /**
  * Finds and moves the active window, for as long as its standard input stays open. JavaScript for `osascript`.
  *
@@ -11,9 +13,8 @@
  *   that stays wider than asked keeps its right edge in place, not its left. Answers `{"window":rect}`, the frame
  *   it then has, or `{"none":"window"}`.
  *
- * One script that stays, since starting one takes a third of a second, which is felt at the dial. It runs as an
- * application without a face, because AppKit only follows which application is active, and what the displays look
- * like, in a program that runs an event loop.
+ * One script that stays, since starting one takes a third of a second, which is felt at the dial; see
+ * {@link SERVE_SCRIPT}.
  *
  * The windows are reached through the accessibility API itself, not System Events, which takes half a second to
  * answer and asks for a permission of its own.
@@ -32,10 +33,6 @@ ObjC.bindFunction("CFEqual", ["bool", ["id", "id"]]);
 const POINT = 1, SIZE = 2;
 let target = null;
 let asked = false;
-
-function emit(answer) {
-	$.NSFileHandle.fileHandleWithStandardOutput.writeData($(JSON.stringify(answer) + "\\n").dataUsingEncoding($.NSUTF8StringEncoding));
-}
 
 function get(element, name) {
 	const value = Ref();
@@ -130,31 +127,5 @@ function answer(line) {
 	}
 }
 
-function run() {
-	const application = $.NSApplication.sharedApplication;
-	application.setActivationPolicy($.NSApplicationActivationPolicyProhibited);
-	const input = $.NSFileHandle.fileHandleWithStandardInput;
-	ObjC.registerSubclass({
-		name: "AgentDeckTileInput",
-		methods: {
-			"arrived:": {
-				types: ["void", ["id"]],
-				implementation: function () {
-					const data = input.availableData;
-					// The plugin is gone, and nobody is left to answer.
-					if (data.length == 0) $.exit(0);
-					const text = ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding));
-					// A request is never in two pieces: it is short, and the next one waits for the answer.
-					for (const line of text.split("\\n")) if (line) emit(answer(line));
-					input.waitForDataInBackgroundAndNotify;
-				},
-			},
-		},
-	});
-	const observer = $.AgentDeckTileInput.alloc.init;
-	$.NSNotificationCenter.defaultCenter.addObserverSelectorNameObject(observer, "arrived:", $.NSFileHandleDataAvailableNotification, input);
-	input.waitForDataInBackgroundAndNotify;
-	emit({ ready: true });
-	application.run;
-}
-`;
+function ready() {}
+${SERVE_SCRIPT}`;

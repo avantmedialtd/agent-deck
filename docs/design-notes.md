@@ -517,6 +517,24 @@ the second display.
 **Where a window was put is remembered.** A terminal rounds its windows to whole characters, and some windows have
 a least width above half a display, so a window's frame alone does not always tell which half it is in.
 
+## Switching applications
+
+Observed with macOS 27.3.
+
+**The order of use is noted, not read.** macOS does not tell in which order applications were last used. The script
+listens for activations while the dial is in view, and starts from the order of the windows on the screen, which
+gives the process each belongs to without the Screen Recording permission that their titles take.
+
+**A bare executable has a bundle URL too**: its own path. `open` would run it a second time, in a terminal, so only a
+path that ends in `.app` is opened, and anything else is activated the way a development build of SpecForge is.
+
+**AppKit picks the applications out.** Asking for the properties of all 155 running processes one by one from
+JavaScript took 200 to 700 ms on a busy machine; a predicate and one question per property took 60 to 160 ms.
+JavaScript for Automation also hands over 64-bit numbers, such as `activationPolicy`, as text.
+
+**The touch strip has a layout of its own.** Its items take PNG icons and shorten a long name; whether Stream Deck
+draws an image that is embedded in an SVG is not documented.
+
 ## Stream Deck
 
 **Node.js 24.** The docs require Node.js 24 or later for development, and the manifest's `Nodejs.Version`
