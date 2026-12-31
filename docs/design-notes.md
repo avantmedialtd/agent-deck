@@ -523,7 +523,9 @@ Observed with macOS 27.3.
 
 **The order of use is noted, not read.** macOS does not tell in which order applications were last used. The script
 listens for activations while the dial is in view, and starts from the order of the windows on the screen, which
-gives the process each belongs to without the Screen Recording permission that their titles take.
+gives the process each belongs to without the Screen Recording permission that their titles take. Two things kept the
+listener silent at first, without an error: `null` as the sender to listen to is not nil in JavaScript for
+Automation, `$()` is; and an observer that no variable holds is garbage collected after a few dozen requests.
 
 **A bare executable has a bundle URL too**: its own path. `open` would run it a second time, in a terminal, so only a
 path that ends in `.app` is opened, and anything else is activated the way a development build of SpecForge is.

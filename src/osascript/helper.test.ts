@@ -16,6 +16,15 @@ describe("helperCommand", () => {
 		helper.stop();
 	});
 
+	it("rejects what is still to be answered as soon as it is stopped", async () => {
+		let ends = 0;
+		const helper = node("setInterval(() => {}, 1000)", 5_000, () => void ends++);
+		const answer = expect(helper.ask({ do: "look" })).rejects.toThrow("ended");
+		helper.stop();
+		expect(ends).toBe(1);
+		await answer;
+	});
+
 	it("rejects when the program ends, cannot be started, or does not answer, and says that it ended", async () => {
 		await expect(node("process.exit(0)").ask({ do: "look" })).rejects.toThrow("ended");
 		await expect(helperCommand<Request, unknown>("/nowhere/no-such-program", [], 5_000)(() => {}).ask({ do: "look" })).rejects.toThrow("ended");

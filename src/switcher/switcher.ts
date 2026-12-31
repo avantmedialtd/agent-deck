@@ -220,8 +220,12 @@ export class Switcher {
 		}
 
 		for (const app of unseen) {
-			const { large, small } = await helper.ask({ do: "icon", pid: app.pid });
-			this.#icons.set(keyOf(app), { large, small });
+			const { large, small, error } = await helper.ask({ do: "icon", pid: app.pid });
+			if (large !== undefined) {
+				this.#icons.set(keyOf(app), { large, small });
+			} else if (error !== undefined) {
+				this.#options.log.warn(`Could not draw the icon of ${app.name}: ${error}`);
+			}
 		}
 
 		return face();

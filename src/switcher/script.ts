@@ -27,6 +27,8 @@ ObjC.import("stdlib");
 const LARGE = 56, SMALL = 32;
 const inDock = $.NSPredicate.predicateWithFormat("activationPolicy == 0 AND terminated == NO");
 let used = [];
+// Kept here because the notification centre does not keep it: without this it is soon garbage collected.
+let activations;
 
 function noteActive(pid) {
 	used = [pid, ...used.filter((other) => other !== pid)];
@@ -108,7 +110,9 @@ function ready() {
 			},
 		},
 	});
+	activations = $.AgentDeckActivations.alloc.init;
+	// $() is nil, for any sender. null is not: with it, nothing ever arrives.
 	$.NSWorkspace.sharedWorkspace.notificationCenter.addObserverSelectorNameObject(
-		$.AgentDeckActivations.alloc.init, "activated:", "NSWorkspaceDidActivateApplicationNotification", null);
+		activations, "activated:", "NSWorkspaceDidActivateApplicationNotification", $());
 }
 ${SERVE_SCRIPT}`;
