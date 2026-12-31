@@ -138,7 +138,8 @@
 						JSON.stringify({
 							event: "setSettings",
 							action: about.action,
-							context: about.context,
+							// The page's own id: Stream Deck refuses a message that names the key's.
+							context: uuid,
 							payload: tab === 0 ? {} : { tab },
 						}),
 					);

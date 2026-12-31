@@ -582,7 +582,7 @@ describe("the settings of an iTerm Tab key", () => {
 
 		page.choose("4");
 		const saved = page.sent.at(-1) as { payload: unknown };
-		expect(saved).toEqual({ event: "setSettings", action: ITERM_TAB_ACTION_UUID, context: "key-1", payload: { tab: 4 } });
+		expect(saved).toEqual({ event: "setSettings", action: ITERM_TAB_ACTION_UUID, context: "inspector", payload: { tab: 4 } });
 		expect(pinnedTab(saved.payload)).toBe(4);
 		expect(page.note.textContent).toMatch(/have a status/);
 
