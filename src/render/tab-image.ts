@@ -163,11 +163,12 @@ function escapeXml(text: string): string {
  * @param fontSize Font size in pixels.
  * @param fill Colour.
  * @param content The text.
+ * @param x Its middle; that of a key unless given.
  * @returns The SVG element.
  */
-export function line(y: number, fontSize: number, fill: string, content: string): string {
+export function line(y: number, fontSize: number, fill: string, content: string, x = TAB_IMAGE_SIZE / 2): string {
 	return (
-		`<text x="${TAB_IMAGE_SIZE / 2}" y="${y}" text-anchor="middle" font-family="Arial" font-weight="bold" ` +
+		`<text x="${x}" y="${y}" text-anchor="middle" font-family="Arial" font-weight="bold" ` +
 		`font-size="${fontSize}" fill="${fill}">${escapeXml(content)}</text>`
 	);
 }

@@ -60,7 +60,7 @@ describe("InputMonitor", () => {
 		expect(calls).toEqual([]);
 		expect(monitor.snapshot("A")).toEqual({ status: "loading" });
 
-		monitor.watch(["A"]);
+		monitor.watch("keys", ["A"]);
 		await vi.advanceTimersByTimeAsync(0);
 		expect(monitor.snapshot("A")).toEqual({ status: "ok", input: 19, stale: false });
 
@@ -75,27 +75,42 @@ describe("InputMonitor", () => {
 
 	it("asks a monitor once however often it is named, and stops when it no longer is", async () => {
 		const { monitor, calls } = build();
-		monitor.watch(["A", "A"]);
-		monitor.watch(["A", "B"]);
+		monitor.watch("keys", ["A", "A"]);
+		monitor.watch("keys", ["A", "B"]);
 		await vi.advanceTimersByTimeAsync(0);
 		expect(calls).toEqual(["get A", "get B"]);
 
-		monitor.watch(["B"]);
+		monitor.watch("keys", ["B"]);
 		await vi.advanceTimersByTimeAsync(5_000);
 		expect(calls).toEqual(["get A", "get B", "get B"]);
 		expect(monitor.snapshot("A")).toEqual({ status: "loading" });
 
-		monitor.watch([]);
+		monitor.watch("keys", []);
 		await vi.advanceTimersByTimeAsync(20_000);
 		expect(calls).toHaveLength(3);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("goes on watching a monitor for as long as anybody wants it watched", async () => {
+		const { monitor, calls } = build();
+		monitor.watch("keys", ["A"]);
+		monitor.watch("dials", ["A", "B"]);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(calls).toEqual(["get A", "get B"]);
+
+		monitor.watch("keys", []);
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(calls).toEqual(["get A", "get B", "get A", "get B"]);
+
+		monitor.watch("dials", []);
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
 	it("drops a reading that arrives after the monitor was let go", async () => {
 		const { monitor, hold, release, changes } = build();
 		hold();
-		monitor.watch(["A"]);
-		monitor.watch([]);
+		monitor.watch("keys", ["A"]);
+		monitor.watch("keys", []);
 		await release();
 		expect(changes()).toBe(0);
 		expect(vi.getTimerCount()).toBe(0);
@@ -103,7 +118,7 @@ describe("InputMonitor", () => {
 
 	it("shows a switch at once, and leaves the monitor time for it before asking again", async () => {
 		const { monitor, calls, state } = build();
-		monitor.watch(["A"]);
+		monitor.watch("keys", ["A"]);
 		await vi.advanceTimersByTimeAsync(0);
 		expect(await monitor.switchTo("A", 17)).toBe(true);
 		expect(monitor.snapshot("A")).toEqual({ status: "ok", input: 17, stale: false });
@@ -120,7 +135,7 @@ describe("InputMonitor", () => {
 	it("does not let a reading from before a switch undo it", async () => {
 		const { monitor, hold, release, calls } = build();
 		hold();
-		monitor.watch(["A"]);
+		monitor.watch("keys", ["A"]);
 		const switched = monitor.switchTo("A", 17);
 		await release();
 		await switched;
@@ -132,12 +147,12 @@ describe("InputMonitor", () => {
 
 	it("remembers a switch when its page is left and come back to before the monitor is through with it", async () => {
 		const { monitor, calls } = build();
-		monitor.watch(["A"]);
+		monitor.watch("keys", ["A"]);
 		await vi.advanceTimersByTimeAsync(0);
 		await monitor.switchTo("A", 17);
-		monitor.watch([]);
+		monitor.watch("keys", []);
 		await vi.advanceTimersByTimeAsync(1_000);
-		monitor.watch(["A"]);
+		monitor.watch("keys", ["A"]);
 		expect(monitor.snapshot("A")).toEqual({ status: "ok", input: 17, stale: false });
 		await vi.advanceTimersByTimeAsync(1_999);
 		expect(calls).toEqual(["get A", "set A 17"]);
@@ -145,20 +160,20 @@ describe("InputMonitor", () => {
 		expect(calls).toEqual(["get A", "set A 17", "get A"]);
 
 		// Once that is over, coming back starts with a reading like the first time.
-		monitor.watch([]);
-		monitor.watch(["A"]);
+		monitor.watch("keys", []);
+		monitor.watch("keys", ["A"]);
 		expect(monitor.snapshot("A")).toEqual({ status: "loading" });
 		expect(calls).toHaveLength(4);
 	});
 
 	it("shows a switch that gets through after its page was left and come back to", async () => {
 		const { monitor, hold, release, calls } = build();
-		monitor.watch(["A"]);
+		monitor.watch("keys", ["A"]);
 		await vi.advanceTimersByTimeAsync(0);
 		hold();
 		const switched = monitor.switchTo("A", 17);
-		monitor.watch([]);
-		monitor.watch(["A"]);
+		monitor.watch("keys", []);
+		monitor.watch("keys", ["A"]);
 		await release();
 		await switched;
 		expect(monitor.snapshot("A")).toEqual({ status: "ok", input: 17, stale: false });
@@ -169,7 +184,7 @@ describe("InputMonitor", () => {
 
 	it("shows the last of several switches, and asks once after them", async () => {
 		const { monitor, calls } = build();
-		monitor.watch(["A"]);
+		monitor.watch("keys", ["A"]);
 		await vi.advanceTimersByTimeAsync(0);
 		await Promise.all([monitor.switchTo("A", 17), monitor.switchTo("A", 15)]);
 		expect(monitor.snapshot("A")).toEqual({ status: "ok", input: 15, stale: false });
@@ -179,7 +194,7 @@ describe("InputMonitor", () => {
 
 	it("says when a switch failed, keeps what is known and asks again", async () => {
 		const { monitor, state, calls, log } = build();
-		monitor.watch(["A"]);
+		monitor.watch("keys", ["A"]);
 		await vi.advanceTimersByTimeAsync(0);
 		state.write = FAILED;
 		expect(await monitor.switchTo("A", 17)).toBe(false);
@@ -198,7 +213,7 @@ describe("InputMonitor", () => {
 
 	it("keeps what a monitor last said while it does not answer, and logs that once", async () => {
 		const { monitor, state, log } = build();
-		monitor.watch(["A"]);
+		monitor.watch("keys", ["A"]);
 		await vi.advanceTimersByTimeAsync(0);
 		state.read = FAILED;
 		await vi.advanceTimersByTimeAsync(15_000);
@@ -213,7 +228,7 @@ describe("InputMonitor", () => {
 	it("tells a monitor that never answered from a program that is not there", async () => {
 		const { monitor, state } = build();
 		state.read = FAILED;
-		monitor.watch(["A"]);
+		monitor.watch("keys", ["A"]);
 		await vi.advanceTimersByTimeAsync(0);
 		expect(monitor.snapshot("A")).toEqual({ status: "unavailable" });
 		state.read = { kind: "missing" };

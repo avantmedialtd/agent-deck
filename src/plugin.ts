@@ -6,8 +6,10 @@ import { AgentsAction } from "./actions/agents";
 import { ITermTabAction } from "./actions/iterm-tabs";
 import { KeySwitch } from "./actions/key-switch";
 import { MonitorInputAction } from "./actions/monitor-input";
+import type { MonitorList } from "./actions/monitor-list";
 import { ActiveSpecsAction, OpenPullRequestsAction, type SpecForgeKeys, UpdatedPullRequestsAction } from "./actions/specforge";
 import { SwitchAppAction } from "./actions/switch-app";
+import { SwitchInputAction } from "./actions/switch-input";
 import { TileAction } from "./actions/tile";
 import { ChatGptUsageAction, ClaudeUsageAction } from "./actions/usage";
 import {
@@ -212,17 +214,18 @@ streamDeck.actions.registerAction(
 	),
 );
 
-// A monitor is only asked which input it shows while a key that switches it is on the deck.
+// A monitor is only asked which input it shows while a key or a dial that switches it is on the deck. The two share
+// what is known, so that each shows what the other did.
 const monitorsLog = log.createScope("Monitors");
 const m1ddc = createM1ddc({ paths: M1DDC_PATHS, timeoutMs: M1DDC_TIMEOUT_MS });
-streamDeck.actions.registerAction(
-	new MonitorInputAction({
-		monitor: new InputMonitor({ m1ddc, pollMs: MONITOR_POLL_MS, settleMs: MONITOR_SETTLE_MS, log: monitorsLog }),
-		list: m1ddc.list,
-		reply: (payload) => streamDeck.ui.sendToPropertyInspector(payload),
-		log: monitorsLog,
-	}),
-);
+const inputMonitor = new InputMonitor({ m1ddc, pollMs: MONITOR_POLL_MS, settleMs: MONITOR_SETTLE_MS, log: monitorsLog });
+const monitorList: MonitorList = {
+	list: m1ddc.list,
+	reply: (payload) => streamDeck.ui.sendToPropertyInspector(payload),
+	log: monitorsLog,
+};
+streamDeck.actions.registerAction(new MonitorInputAction({ monitor: inputMonitor, ...monitorList }));
+streamDeck.actions.registerAction(new SwitchInputAction(inputMonitor, monitorList));
 
 viewers.start();
 server.start();

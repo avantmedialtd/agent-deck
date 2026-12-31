@@ -63,9 +63,18 @@ function luminanceOf(color: string): number {
  * @param color The colour behind the text, as `#rrggbb`.
  * @returns Dark or light, whichever has the higher contrast by WCAG's formula.
  */
-function textOn(color: string): string {
+export function textOn(color: string): string {
 	// #0d1117 has a luminance of about 0.006: the two contrasts are equal where (L + .05)² = 1.05 × .056.
 	return luminanceOf(color) > 0.192 ? DARK : LIGHT;
+}
+
+/**
+ * Picks the colour to draw with on the dark background for an input of a colour.
+ * @param color The input's colour, as `#rrggbb`.
+ * @returns That colour, unless it is nearly as dark as the background: what is drawn would be lost.
+ */
+export function accentOf(color: string): string {
+	return luminanceOf(color) < 0.03 ? LABEL : color;
 }
 
 /**
@@ -99,8 +108,7 @@ export function renderInputImage(face: InputFace): string {
 		const on = face.state === "on";
 		const unavailable = face.state === "unavailable";
 		background = on ? face.color : BACKGROUND;
-		// A colour that is nearly as dark as the key is not drawn with: the monitor and the outline would be lost.
-		const accent = luminanceOf(face.color) < 0.03 ? LABEL : face.color;
+		const accent = accentOf(face.color);
 		const text = on ? textOn(face.color) : unavailable ? LABEL : TITLE;
 
 		const { fontSize, lines } = layOut(clean(face.label), LABEL_SIZES);

@@ -250,8 +250,11 @@ writePng("actions/switch-app/key.png", switchKey, 72);
 writePng("actions/switch-app/key@2x.png", switchKey, 144);
 writePng("actions/switch-app/dial.png", switchKey.replace(stack("#e6edf3"), stack("#8b949e")), 56);
 
-// The Monitor Input key, until the plugin has read what it is set to.
+// The Monitor Input key, until the plugin has read what it is set to; and the Switch Input dial, whose key image only
+// stands for it in Stream Deck's own window.
 const inputKey = `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 28 28">${monitorInput("#e6edf3")}</svg>`;
-writeSvg("actions/monitor-input/icon.svg", icon(20, monitorInput));
-writePng("actions/monitor-input/key.png", inputKey, 72);
-writePng("actions/monitor-input/key@2x.png", inputKey, 144);
+for (const folder of ["monitor-input", "switch-input"]) {
+	writeSvg(`actions/${folder}/icon.svg`, icon(20, monitorInput));
+	writePng(`actions/${folder}/key.png`, inputKey, 72);
+	writePng(`actions/${folder}/key@2x.png`, inputKey, 144);
+}

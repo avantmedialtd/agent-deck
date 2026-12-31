@@ -1,6 +1,6 @@
 # Agent Deck
 
-A Stream Deck plugin with eight keys and two dials:
+A Stream Deck plugin with eight keys and three dials:
 
 - **Agents** shows live how many Claude Code and OpenCode sessions on this Mac are running, how many are
   waiting on you, and how many have answered while you were not looking.
@@ -12,6 +12,7 @@ A Stream Deck plugin with eight keys and two dials:
   since you last read them, and the open ones.
 - **Monitor Input** switches a monitor to one of its inputs, and with it the monitor's KVM switch. One key per
   input, each with a label and a colour of its own.
+- **Switch Input** does the same with a dial: turn it to go through a monitor's inputs, and press it to switch.
 - **Tile Window**, for the dials of a Stream Deck +, puts the active window in the half of the screen you turn it
   towards, and on to the next display.
 - **Switch App**, for the dials too, goes through the running applications and brings the one you stop at to the
@@ -141,6 +142,22 @@ What a key shows:
 
 A press fills the key in at once. Three seconds later the monitor is asked, and if it went back, as one may that
 finds no signal, the key says so.
+
+## The Switch Input dial
+
+One dial for all inputs of a monitor. Turn it, and the touch strip goes through them by label and colour; **press**
+it, and the monitor switches to the one shown. Nothing is switched without the press.
+
+- At rest the touch strip shows the input on screen, filled in with its colour, or outlined when the monitor does not
+  answer now, as on a Monitor Input key.
+- While you choose it says **PRESS TO SWITCH**, or **ON SCREEN** at the input the monitor is on already. A choice
+  that is not pressed is dropped after five seconds. A press without a turn before it does nothing.
+- The dots show how many inputs there are and which one is shown. After the last comes the first.
+- **FAILED** means that the monitor could not be told to switch.
+
+Select the dial in Stream Deck to set it up: the **Monitor**, and up to ten inputs, each with an **Input**, a
+**Label** and a **Colour**, chosen or entered as for the Monitor Input keys. *Add an input* adds one at the end.
+Keys and dials can be used side by side; each shows what the other did.
 
 ## The Tile Window dial
 
@@ -362,9 +379,9 @@ key press ──▶ plugin ──runs m1ddc──▶ monitor (DDC/CI over the vi
 ```
 
 [m1ddc](https://github.com/waydabber/m1ddc) sends the monitor the command its own menu would carry out. Nothing is
-needed on the other computers. While a Monitor Input key is on a visible page, each monitor a key is set to is asked
-every five seconds which input it shows; without such a key, nothing is asked. One m1ddc runs at a time, and one
-that takes longer than five seconds is stopped.
+needed on the other computers. While a Monitor Input key or a Switch Input dial is on a visible page, the monitors
+they are set to are asked every five seconds which input they show; without one, nothing is asked. One m1ddc runs at
+a time, and one that takes longer than five seconds is stopped.
 
 ### Tiling
 
@@ -390,9 +407,9 @@ development build, is sent Apple events instead, for which macOS may ask once.
   allowed to control iTerm, which macOS asks about the first time, as it does at a press of the Agents key
 - For the Tile Window dial: a Stream Deck with dials, and Stream Deck allowed under *Accessibility*, which macOS
   asks about at the first turn unless it already is
-- For the Monitor Input keys: a Mac with Apple silicon, [m1ddc](https://github.com/waydabber/m1ddc)
-  (`brew install m1ddc`; tested with 1.3.4), and a monitor that takes DDC/CI commands, also while it shows another
-  computer if the keys are to bring it back
+- For the Monitor Input keys and the Switch Input dial: a Mac with Apple silicon,
+  [m1ddc](https://github.com/waydabber/m1ddc) (`brew install m1ddc`; tested with 1.3.4), and a monitor that takes
+  DDC/CI commands, also while it shows another computer if the keys are to bring it back
 - For the usage keys: Claude Code signed in with a Claude subscription, and the Codex CLI signed in with ChatGPT.
   Neither key works with an API key
 - For the SpecForge keys: SpecForge with its local server running, which is either the desktop app with
@@ -411,8 +428,9 @@ npm run validate     # streamdeck validate
 npm run link         # streamdeck link: installs the plugin into Stream Deck as a symlink to this folder
 ```
 
-Then drag **Agents**, **iTerm Tab**, **Claude Usage**, **ChatGPT Usage**, **Active Specs**, **Updated PRs**,
-**Open PRs** or **Monitor Input** from the *Agent Deck* category onto a key, or **Tile Window** or **Switch App** onto a dial.
+Then drag **Agents**, **iTerm Tab**, **Claude Usage**, **ChatGPT Usage**, **Active Specs**, **Updated PRs**, **Open
+PRs** or **Monitor Input** from the *Agent Deck* category onto a key, or **Switch Input**, **Tile Window** or
+**Switch App** onto a dial.
 
 `npm run watch` rebuilds on change and restarts the plugin, without type-checking and with source maps;
 `npm run restart` restarts it; `npm run unlink` removes it from Stream Deck.
@@ -535,9 +553,9 @@ When nothing could be opened the key shows a warning. A press marks nothing as r
 - **The Switch App dial says FAILED**: the log says why, after `Could not switch applications`. The next turn tries
   again.
 
-- **A Monitor Input key says NO ANSWER or shows a warning**: the log says why, after `Could not read monitor` or
-  `Could not switch monitor`. Check that DDC/CI is switched on in the monitor's own menu, and that `m1ddc display
-  list all` lists the serial number the key is set to.
+- **A Monitor Input key says NO ANSWER or shows a warning, or a Switch Input dial says FAILED**: the log says why,
+  after `Could not read monitor` or `Could not switch monitor`. Check that DDC/CI is switched on in the monitor's own
+  menu, and that `m1ddc display list all` lists the serial number the key is set to.
 - **The picture switches but the keyboard does not**: the monitor's KVM switch is not set to follow the input. That
   is a setting in the monitor's own menu.
 
@@ -633,7 +651,8 @@ When nothing could be opened the key shows a warning. A press marks nothing as r
 - The Monitor Input keys have been on a deck with one monitor, a BenQ PD3205UA, switching between USB-C and
   DisplayPort and back. It answers while it shows the other computer, but may miss a reading right after a switch,
   so that a key is outlined for a few seconds. Other monitors, and what happens around the Mac's sleep, were not tried.
-- The keys only see that the monitor changed its input, not where the KVM switch went.
+- The Switch Input dial has not been on a deck.
+- The keys and the dial only see that the monitor changed its input, not where the KVM switch went.
 - A monitor that gives no serial number cannot be used.
 
 - The usage endpoints are not documented and may change. An answer the plugin cannot read shows as **NO DATA**.
@@ -707,6 +726,9 @@ Every pull request and every push to `main` is tested, built, validated and pack
 | `src/monitors/input-monitor.ts` | Knowing which input each monitor shows while a key is visible, and switching it; knows nothing about Stream Deck |
 | `src/actions/monitor-input.ts`, `src/render/input-image.ts` | The Monitor Input key action and its image |
 | `uk.avantmedia.agent-deck.sdPlugin/ui/monitor-input.html` | The settings of a Monitor Input key: monitor, input, label and colour |
+| `src/monitors/settings.ts`, `src/actions/monitor-list.ts` | What the key and the dial share: reading an input's settings, and telling a settings page which monitors there are |
+| `src/actions/switch-input.ts`, `src/render/input-dial-image.ts` | The Switch Input dial action and its image on the touch strip |
+| `uk.avantmedia.agent-deck.sdPlugin/ui/switch-input.html` | The settings of a Switch Input dial: the monitor, and its inputs with their labels and colours |
 | `src/tiling/plan.ts` | Which half of which display a turn of the dial takes a window to; no I/O |
 | `src/tiling/tiler.ts`, `helper.ts`, `script.ts` | Moving the active window, with a script that stays; knows nothing about Stream Deck |
 | `src/actions/tile.ts`, `src/render/tile-image.ts` | The Tile Window dial action and its image on the touch strip |
