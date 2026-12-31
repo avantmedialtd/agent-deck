@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import type { SessionProcess } from "./types";
 
 /** Result of running a command. */
-type CommandResult = {
+export type CommandResult = {
 	/** Whether the command ran and exited with 0. */
 	ok: boolean;
 

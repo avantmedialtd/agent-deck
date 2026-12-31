@@ -1,6 +1,6 @@
 # Agent Deck
 
-A Stream Deck plugin with seven keys and a dial:
+A Stream Deck plugin with seven keys and two dials:
 
 - **Agents** shows live how many Claude Code and OpenCode sessions on this Mac are running, how many are
   waiting on you, and how many have answered while you were not looking.
@@ -12,6 +12,8 @@ A Stream Deck plugin with seven keys and a dial:
   since you last read them, and the open ones.
 - **Tile Window**, for the dials of a Stream Deck +, puts the active window in the half of the screen you turn it
   towards, and on to the next display.
+- **Switch App**, for the dials too, goes through the running applications and brings the one you stop at to the
+  front.
 
 ## The Agents key
 
@@ -128,6 +130,19 @@ display to the left half of the display beside it, and so on to the outermost ha
 - For two seconds after a turn the touch strip shows the displays and the half the window went to. **NO WINDOW**
   means that there is none to move, or only one in full screen; **NO ACCESS** that macOS does not let Stream Deck
   move windows: see [Troubleshooting](#troubleshooting).
+
+## The Switch App dial
+
+Turn the dial to go through the applications in the Dock that are running. The touch strip shows the one you are at,
+its icon and its name, between the two beside it. Let the dial rest, and it comes to the front.
+
+- The order is that of Cmd-Tab: the application you used last is the first click to the right, the one you used
+  longest ago the first click to the left. It stays as it is while you turn, and goes round at the ends.
+- The switch is made when the dial has rested for a little over half a second, or at once when you **press** it.
+- To change your mind, turn back to the application you came from; nothing happens then.
+- A hidden application is shown again, and one without a window may open one, as at a click in the Dock.
+- For two seconds the touch strip shows which application came to the front. **FAILED** means that none did: see
+  [Troubleshooting](#troubleshooting).
 
 ## How it works
 
@@ -319,6 +334,13 @@ A script (`osascript`) finds and moves the active window through macOS's accessi
 Window dial is on a visible page, since starting it takes a third of a second, and does nothing until the dial is
 turned. It reads the frame of the active window and whether it is in full screen, not its title or its contents.
 
+### Switching applications
+
+Another such script runs while a Switch App dial is on a visible page. It notes which application becomes active, and
+at a turn lists the running ones with their names and icons. This needs no permission, and window titles are not
+read. The chosen application is brought to the front with `open`; a program that is no application bundle, such as a
+development build, is sent Apple events instead, for which macOS may ask once.
+
 ## Requirements
 
 - macOS, Stream Deck 7.1 or later
@@ -349,7 +371,7 @@ npm run link         # streamdeck link: installs the plugin into Stream Deck as 
 ```
 
 Then drag **Agents**, **iTerm Tab**, **Claude Usage**, **ChatGPT Usage**, **Active Specs**, **Updated PRs** or
-**Open PRs** from the *Agent Deck* category onto a key, or **Tile Window** onto a dial.
+**Open PRs** from the *Agent Deck* category onto a key, or **Tile Window** or **Switch App** onto a dial.
 
 `npm run watch` rebuilds on change and restarts the plugin, without type-checking and with source maps;
 `npm run restart` restarts it; `npm run unlink` removes it from Stream Deck.
@@ -469,6 +491,8 @@ When nothing could be opened the key shows a warning. A press marks nothing as r
 - **The Tile Window dial says NO ACCESS**: allow Stream Deck under *System Settings › Privacy & Security ›
   Accessibility*, and turn the dial again.
 - **The Tile Window dial says FAILED**: the log says why, after `Could not move the active window`.
+- **The Switch App dial says FAILED**: the log says why, after `Could not switch applications`. The next turn tries
+  again.
 
 - **A usage key says SIGN IN**: the tool is not signed in, or its token has expired. The plugin never renews a
   token; the tools renew their own when they are used, so run `claude` or `codex`. The log says
@@ -554,6 +578,11 @@ When nothing could be opened the key shows a warning. A press marks nothing as r
   displays side by side, against windows made for the purpose. Displays above one another, and displays that are
   connected or rearranged while the script runs, were not tried.
 
+- The Switch App dial has not been on a deck. Its script and what drives it were run outside Stream Deck.
+- Applications that were used before the dial came into view are ordered by how their windows lie on the visible
+  desktops; those without a window there come last, until you use them.
+- Two copies of one application that run at once are both listed, but macOS chooses which of them comes forward.
+
 - The usage endpoints are not documented and may change. An answer the plugin cannot read shows as **NO DATA**.
 - The usage keys do not use a proxy, and trust the certificate authorities that come with Node.js, not those added
   to the Mac's keychain: on a network that inspects TLS they stay at **NO DATA**.
@@ -624,6 +653,10 @@ Every pull request and every push to `main` is tested, built, validated and pack
 | `src/tiling/plan.ts` | Which half of which display a turn of the dial takes a window to; no I/O |
 | `src/tiling/tiler.ts`, `helper.ts`, `script.ts` | Moving the active window, with a script that stays; knows nothing about Stream Deck |
 | `src/actions/tile.ts`, `src/render/tile-image.ts` | The Tile Window dial action and its image on the touch strip |
+| `src/switcher/switcher.ts`, `helper.ts`, `script.ts` | Choosing among the running applications, with a script that stays; knows nothing about Stream Deck |
+| `src/switcher/activate.ts`, `src/focus/activate.ts` | Bringing an application to the front, whether or not it has a bundle |
+| `src/actions/switch-app.ts`, `uk.avantmedia.agent-deck.sdPlugin/layouts/switch-app.json` | The Switch App dial action and what it shows on the touch strip |
+| `src/osascript/helper.ts`, `serve.ts` | Running a script that stays and answers questions, and the part such scripts share |
 | `src/actions/key-switch.ts` | Watching while a key of any of several actions is visible |
 | `src/actions/key-painter.ts` | Sending an image to the keys that do not show it yet, one image for all or one for each |
 | `src/focus/focus.ts` | Bringing a session to the front, in a desktop app or in its terminal |

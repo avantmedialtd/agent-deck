@@ -114,6 +114,19 @@ function halves(colour: string): string {
 }
 
 /**
+ * Draws the glyph of the Switch App dial, a window in front of another, on a 28-unit grid.
+ * @param colour Stroke and fill colour.
+ * @returns SVG elements.
+ */
+function stack(colour: string): string {
+	return (
+		`<path d="M8 9V7a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-1" fill="none" stroke="${colour}" stroke-width="2.2" ` +
+		`stroke-linecap="round"/>` +
+		`<rect x="3" y="11" width="16" height="13" rx="3" fill="${colour}"/>`
+	);
+}
+
+/**
  * Wraps a glyph in a square, monochrome icon, as Stream Deck expects for action and category icons.
  * @param size Edge of the icon in pixels.
  * @param draw Draws the glyph in a colour.
@@ -214,3 +227,10 @@ const tileKey = `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144
 writeSvg("actions/tile-window/icon.svg", icon(20, halves));
 writePng("actions/tile-window/key.png", tileKey, 72);
 writePng("actions/tile-window/key@2x.png", tileKey, 144);
+
+// The Switch App dial. Between two turns its touch strip shows the glyph too, in the size its layout has room for.
+const switchKey = `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 28 28">${stack("#e6edf3")}</svg>`;
+writeSvg("actions/switch-app/icon.svg", icon(20, stack));
+writePng("actions/switch-app/key.png", switchKey, 72);
+writePng("actions/switch-app/key@2x.png", switchKey, 144);
+writePng("actions/switch-app/dial.png", switchKey.replace(stack("#e6edf3"), stack("#8b949e")), 56);
