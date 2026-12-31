@@ -127,6 +127,21 @@ function stack(colour: string): string {
 }
 
 /**
+ * Draws the glyph of the Monitor Input key, a monitor with an arrow going into it, on a 28-unit grid.
+ * @param colour Stroke colour.
+ * @returns SVG elements.
+ */
+function monitorInput(colour: string): string {
+	return (
+		`<g fill="none" stroke="${colour}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">` +
+		`<rect x="3" y="4" width="22" height="15" rx="3"/>` +
+		`<path d="M14 19v5M9 24.5h10"/>` +
+		`<path d="M8.5 11.5h10M15 8l3.5 3.5L15 15"/>` +
+		`</g>`
+	);
+}
+
+/**
  * Wraps a glyph in a square, monochrome icon, as Stream Deck expects for action and category icons.
  * @param size Edge of the icon in pixels.
  * @param draw Draws the glyph in a colour.
@@ -234,3 +249,9 @@ writeSvg("actions/switch-app/icon.svg", icon(20, stack));
 writePng("actions/switch-app/key.png", switchKey, 72);
 writePng("actions/switch-app/key@2x.png", switchKey, 144);
 writePng("actions/switch-app/dial.png", switchKey.replace(stack("#e6edf3"), stack("#8b949e")), 56);
+
+// The Monitor Input key, until the plugin has read what it is set to.
+const inputKey = `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 28 28">${monitorInput("#e6edf3")}</svg>`;
+writeSvg("actions/monitor-input/icon.svg", icon(20, monitorInput));
+writePng("actions/monitor-input/key.png", inputKey, 72);
+writePng("actions/monitor-input/key@2x.png", inputKey, 144);

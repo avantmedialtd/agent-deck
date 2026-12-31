@@ -106,17 +106,27 @@ const ELLIPSIS = "\u2026";
 const MAX_TEXT_LENGTH = 200;
 
 /**
+ * Estimates how wide a narrow character is that is not in {@link WIDTHS}.
+ * @param character The character.
+ * @returns The width in thousandths of the font size: that of the letter an accented one is made of; else the most
+ * a capital takes, or what a small letter usually does.
+ */
+function narrowWidth(character: string): number {
+	return WIDTHS[character.normalize("NFD").charCodeAt(0) - 32] ?? (character === character.toLowerCase() ? 611 : 1000);
+}
+
+/**
  * Estimates how wide a text is drawn.
  * @param text The text.
  * @param fontSize Font size in pixels.
- * @returns The width in pixels. Exact for the characters of {@link WIDTHS}; a letter's width for other narrow
- * characters, and the font size for wide ones, ideographs and emoji among them.
+ * @returns The width in pixels. Exact for the characters of {@link WIDTHS}; an estimate for other narrow characters,
+ * see {@link narrowWidth}, and the font size for wide ones, ideographs and emoji among them.
  */
 function widthOf(text: string, fontSize: number): number {
 	let width = 0;
 	for (const character of text) {
 		const code = character.codePointAt(0) ?? 0;
-		width += WIDTHS[code - 32] ?? (code < 0x1100 && character !== ELLIPSIS ? 611 : 1000);
+		width += WIDTHS[code - 32] ?? (code < 0x1100 && character !== ELLIPSIS ? narrowWidth(character) : 1000);
 	}
 
 	return (width * fontSize) / 1000;
@@ -129,7 +139,7 @@ function widthOf(text: string, fontSize: number): number {
  * @param text The text.
  * @returns The text on one line, with single spaces.
  */
-function clean(text: string): string {
+export function clean(text: string): string {
 	return text
 		.slice(0, MAX_TEXT_LENGTH)
 		.toWellFormed()
@@ -155,7 +165,7 @@ function escapeXml(text: string): string {
  * @param content The text.
  * @returns The SVG element.
  */
-function line(y: number, fontSize: number, fill: string, content: string): string {
+export function line(y: number, fontSize: number, fill: string, content: string): string {
 	return (
 		`<text x="${TAB_IMAGE_SIZE / 2}" y="${y}" text-anchor="middle" font-family="Arial" font-weight="bold" ` +
 		`font-size="${fontSize}" fill="${fill}">${escapeXml(content)}</text>`
@@ -240,10 +250,11 @@ function wrap(title: string, fontSize: number): { lines: string[]; breaks: numbe
  * largest in which it fits with a word broken where it has a joint, then with one broken anywhere; and failing
  * all of that in the smallest, cut off.
  * @param title The title, cleaned.
+ * @param sizes The sizes to try, the largest first, and how many lines of each fit.
  * @returns The size and the lines.
  */
-function layOut(title: string): { fontSize: number; lines: string[] } {
-	const tried = TITLE_SIZES.map((size) => ({ ...size, ...wrap(title, size.fontSize) }));
+export function layOut(title: string, sizes = TITLE_SIZES): { fontSize: number; lines: string[] } {
+	const tried = sizes.map((size) => ({ ...size, ...wrap(title, size.fontSize) }));
 	for (const allowed of [0, 1, 2]) {
 		const fits = tried.find((size) => size.lines.length <= size.rows && size.breaks <= allowed);
 		if (fits) {

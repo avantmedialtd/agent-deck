@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { AgentsAction } from "./actions/agents";
 import { ITermTabAction } from "./actions/iterm-tabs";
 import { KeySwitch } from "./actions/key-switch";
+import { MonitorInputAction } from "./actions/monitor-input";
 import { ActiveSpecsAction, OpenPullRequestsAction, type SpecForgeKeys, UpdatedPullRequestsAction } from "./actions/specforge";
 import { SwitchAppAction } from "./actions/switch-app";
 import { TileAction } from "./actions/tile";
@@ -15,6 +16,10 @@ import {
 	ITERM_POLL_MS,
 	ITERM_RETRY_MS,
 	ITERM_SILENCE_TIMEOUT_MS,
+	M1DDC_PATHS,
+	M1DDC_TIMEOUT_MS,
+	MONITOR_POLL_MS,
+	MONITOR_SETTLE_MS,
 	OPENCODE_REQUEST_TIMEOUT_MS,
 	OPENCODE_RETRY_MS,
 	OPENCODE_SILENCE_TIMEOUT_MS,
@@ -45,6 +50,8 @@ import {
 import { ITermMonitor } from "./iterm/iterm-monitor";
 import { selectITermTab } from "./iterm/select";
 import { watchITerm } from "./iterm/watcher";
+import { InputMonitor } from "./monitors/input-monitor";
+import { createM1ddc } from "./monitors/m1ddc";
 import { OpenCodeMonitor } from "./opencode/opencode-monitor";
 import { registrationPath } from "./opencode/service";
 import { HookServer } from "./server/hook-server";
@@ -203,6 +210,18 @@ streamDeck.actions.registerAction(
 		}),
 		switchingLog,
 	),
+);
+
+// A monitor is only asked which input it shows while a key that switches it is on the deck.
+const monitorsLog = log.createScope("Monitors");
+const m1ddc = createM1ddc({ paths: M1DDC_PATHS, timeoutMs: M1DDC_TIMEOUT_MS });
+streamDeck.actions.registerAction(
+	new MonitorInputAction({
+		monitor: new InputMonitor({ m1ddc, pollMs: MONITOR_POLL_MS, settleMs: MONITOR_SETTLE_MS, log: monitorsLog }),
+		list: m1ddc.list,
+		reply: (payload) => streamDeck.ui.sendToPropertyInspector(payload),
+		log: monitorsLog,
+	}),
 );
 
 viewers.start();

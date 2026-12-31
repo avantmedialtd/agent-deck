@@ -537,6 +537,28 @@ JavaScript for Automation also hands over 64-bit numbers, such as `activationPol
 **The touch strip has a layout of its own.** Its items take PNG icons and shorten a long name; whether Stream Deck
 draws an image that is embedded in an SVG is not documented.
 
+## Monitor inputs
+
+Observed with macOS 27.3, m1ddc 1.3.4 and a BenQ PD3205UA on USB-C.
+
+**Monitors go by serial number.** `m1ddc display list` and `m1ddc display list all` number the same two monitors in
+opposite orders. Only the serial number names one for good.
+
+**One m1ddc at a time, for all monitors.** The plan was one at a time per monitor. But every run reads the
+identification of all monitors to find its own, and m1ddc has no lock.
+
+**A switch is checked by reading.** `set input` exits with 0 once the command has been sent, whether or not the
+monitor obeys. The key is filled in at once, so that a press shows, and the reading after it has the last word.
+
+**A failed reading is not "off".** Whether a monitor answers while it shows another computer differs by make, while
+it may still take commands. So what was last known stays, outlined instead of filled in, and a press is always sent.
+
+**No toggle.** A key per input was asked for. A toggle has to know the present input, which is what cannot be
+counted on.
+
+**A lit key is filled in with its own colour**, chosen by the user, where the other keys fill in with amber or blue
+for what wants attention. The text on it is dark or light, whichever has more contrast.
+
 ## Stream Deck
 
 **Node.js 24.** The docs require Node.js 24 or later for development, and the manifest's `Nodejs.Version`

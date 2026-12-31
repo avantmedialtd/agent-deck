@@ -35,6 +35,9 @@ export const TILE_ACTION_UUID = `${PLUGIN_UUID}.tile-window`;
 /** UUID of the Switch App action. Must match the manifest. */
 export const SWITCH_ACTION_UUID = `${PLUGIN_UUID}.switch-app`;
 
+/** Unique identifier of the "Monitor Input" key action; must match the action `UUID` in the manifest. */
+export const MONITOR_INPUT_ACTION_UUID = `${PLUGIN_UUID}.monitor-input`;
+
 /** How each usage key names its provider: its heading, and the program to sign in with. */
 export const USAGE_PROVIDERS = {
 	claude: { title: "CLAUDE", signInWith: "Claude Code" },
@@ -193,3 +196,21 @@ export const SWITCH_SHOW_MS = 2_000;
 
 /** How long the script that knows the applications may take to answer before it is taken for stuck, in milliseconds. */
 export const SWITCH_TIMEOUT_MS = 5_000;
+
+/** Where m1ddc may be: Homebrew's folder, and the one for programs installed by hand. */
+export const M1DDC_PATHS = ["/opt/homebrew/bin/m1ddc", "/usr/local/bin/m1ddc"];
+
+/** How long m1ddc may take before it is taken for stuck, in milliseconds. A reading takes about 300 ms. */
+export const M1DDC_TIMEOUT_MS = 5_000;
+
+/**
+ * How long after a reading a monitor is asked again which input it shows, in milliseconds, while a Monitor Input
+ * key is visible. A monitor tells nobody when its input is changed by other means.
+ */
+export const MONITOR_POLL_MS = 5_000;
+
+/**
+ * How long a monitor is left alone after it was told to switch, in milliseconds: until it has, it may still name
+ * the input it was on.
+ */
+export const MONITOR_SETTLE_MS = 3_000;

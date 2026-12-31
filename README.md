@@ -1,6 +1,6 @@
 # Agent Deck
 
-A Stream Deck plugin with seven keys and two dials:
+A Stream Deck plugin with eight keys and two dials:
 
 - **Agents** shows live how many Claude Code and OpenCode sessions on this Mac are running, how many are
   waiting on you, and how many have answered while you were not looking.
@@ -10,6 +10,8 @@ A Stream Deck plugin with seven keys and two dials:
 - **Active Specs**, **Updated PRs** and **Open PRs** each show one number from
   [SpecForge](https://github.com/avantmedialtd/specforge): the changes in flight, the pull requests that changed
   since you last read them, and the open ones.
+- **Monitor Input** switches a monitor to one of its inputs, and with it the monitor's KVM switch. One key per
+  input, each with a label and a colour of its own.
 - **Tile Window**, for the dials of a Stream Deck +, puts the active window in the half of the screen you turn it
   towards, and on to the next display.
 - **Switch App**, for the dials too, goes through the running applications and brings the one you stop at to the
@@ -115,6 +117,30 @@ connection to SpecForge.
   [Requirements](#requirements).
 - **Press** a key to bring SpecForge to the front. Pressing Updated PRs marks nothing as read: that is done by
   reading the pull request there.
+
+## The Monitor Input keys
+
+Press a key, and the monitor shows the input the key is for. On a monitor with a KVM switch that follows the input,
+the keyboard and mouse go along: one key per computer. Add a key per input, select it in Stream Deck, and set:
+
+- **Monitor**: one of those that were found, or *Other* and its serial number.
+- **Input**: one of the usual ones, or *Other* and its code. Codes differ between makes: USB-C is 27 on many
+  monitors and 19 on BenQ's. With the wanted input on screen, `m1ddc display serial=… get input` prints its code;
+  `m1ddc display list all` prints the serial numbers.
+- **Label**: what the key says. Without one it says the input's name.
+- **Colour**: one of eight, or *Other* and any colour.
+
+What a key shows:
+
+- **Filled in** with its colour: the monitor is on this input.
+- **Outlined**: it was when it last answered, and does not answer now. Some monitors do not while they show
+  another computer. Pressing a key works as long as the monitor still takes commands.
+- **NO ANSWER**: the monitor has not answered since the key came into view. A press is tried all the same.
+- **SET UP**: no monitor or no input has been chosen. **NO M1DDC**: see [Requirements](#requirements).
+- A warning sign after a press means that the monitor could not be told to switch.
+
+A press fills the key in at once. Three seconds later the monitor is asked, and if it went back, as one may that
+finds no signal, the key says so.
 
 ## The Tile Window dial
 
@@ -329,6 +355,17 @@ a local server, and that server answers the plugin the way it answers the web UI
 Pull requests are only counted for a provider that SpecForge follows: GitHub and BitBucket tracking are both off
 in SpecForge until you switch them on there.
 
+### Monitors
+
+```
+key press ──▶ plugin ──runs m1ddc──▶ monitor (DDC/CI over the video cable)
+```
+
+[m1ddc](https://github.com/waydabber/m1ddc) sends the monitor the command its own menu would carry out. Nothing is
+needed on the other computers. While a Monitor Input key is on a visible page, each monitor a key is set to is asked
+every five seconds which input it shows; without such a key, nothing is asked. One m1ddc runs at a time, and one
+that takes longer than five seconds is stopped.
+
 ### Tiling
 
 A script (`osascript`) finds and moves the active window through macOS's accessibility API. It stays while a Tile
@@ -353,6 +390,9 @@ development build, is sent Apple events instead, for which macOS may ask once.
   allowed to control iTerm, which macOS asks about the first time, as it does at a press of the Agents key
 - For the Tile Window dial: a Stream Deck with dials, and Stream Deck allowed under *Accessibility*, which macOS
   asks about at the first turn unless it already is
+- For the Monitor Input keys: a Mac with Apple silicon, [m1ddc](https://github.com/waydabber/m1ddc)
+  (`brew install m1ddc`; tested with 1.3.4), and a monitor that takes DDC/CI commands, also while it shows another
+  computer if the keys are to bring it back
 - For the usage keys: Claude Code signed in with a Claude subscription, and the Codex CLI signed in with ChatGPT.
   Neither key works with an API key
 - For the SpecForge keys: SpecForge with its local server running, which is either the desktop app with
@@ -371,8 +411,8 @@ npm run validate     # streamdeck validate
 npm run link         # streamdeck link: installs the plugin into Stream Deck as a symlink to this folder
 ```
 
-Then drag **Agents**, **iTerm Tab**, **Claude Usage**, **ChatGPT Usage**, **Active Specs**, **Updated PRs** or
-**Open PRs** from the *Agent Deck* category onto a key, or **Tile Window** or **Switch App** onto a dial.
+Then drag **Agents**, **iTerm Tab**, **Claude Usage**, **ChatGPT Usage**, **Active Specs**, **Updated PRs**,
+**Open PRs** or **Monitor Input** from the *Agent Deck* category onto a key, or **Tile Window** or **Switch App** onto a dial.
 
 `npm run watch` rebuilds on change and restarts the plugin, without type-checking and with source maps;
 `npm run restart` restarts it; `npm run unlink` removes it from Stream Deck.
@@ -495,6 +535,12 @@ When nothing could be opened the key shows a warning. A press marks nothing as r
 - **The Switch App dial says FAILED**: the log says why, after `Could not switch applications`. The next turn tries
   again.
 
+- **A Monitor Input key says NO ANSWER or shows a warning**: the log says why, after `Could not read monitor` or
+  `Could not switch monitor`. Check that DDC/CI is switched on in the monitor's own menu, and that `m1ddc display
+  list all` lists the serial number the key is set to.
+- **The picture switches but the keyboard does not**: the monitor's KVM switch is not set to follow the input. That
+  is a setting in the monitor's own menu.
+
 - **A usage key says SIGN IN**: the tool is not signed in, or its token has expired. The plugin never renews a
   token; the tools renew their own when they are used, so run `claude` or `codex`. The log says
   `Claude's usage: no usable credentials` when no token was found, and `unauthenticated` when the provider refused
@@ -584,6 +630,12 @@ When nothing could be opened the key shows a warning. A press marks nothing as r
   desktops; those without a window there come last, until you use them.
 - Two copies of one application that run at once are both listed, but macOS chooses which of them comes forward.
 
+- The Monitor Input keys have not been on a deck, and their settings page has not been opened in Stream Deck. Outside
+  Stream Deck, reading a BenQ PD3205UA was run, and switching it to the input it was on. Whether it answers while
+  it shows another computer, and what happens around the Mac's sleep, was not tried.
+- The keys only see that the monitor changed its input, not where the KVM switch went.
+- A monitor that gives no serial number cannot be used.
+
 - The usage endpoints are not documented and may change. An answer the plugin cannot read shows as **NO DATA**.
 - The usage keys do not use a proxy, and trust the certificate authorities that come with Node.js, not those added
   to the Mac's keychain: on a network that inspects TLS they stay at **NO DATA**.
@@ -621,7 +673,7 @@ When nothing could be opened the key shows a warning. A press marks nothing as r
 ## Development
 
 ```sh
-npm test             # unit tests: session state machines, reaper, viewers, process lookup, settings merge, iTerm, usage, SpecForge, tiling, key images
+npm test             # unit tests: session state machines, reaper, viewers, process lookup, settings merge, iTerm, usage, SpecForge, monitors, tiling, key images
 npm run typecheck
 npm run images       # regenerates the static images; needs rsvg-convert (brew install librsvg)
 npm run pack         # packages the built plugin as dist/uk.avantmedia.agent-deck.streamDeckPlugin
@@ -651,6 +703,10 @@ Every pull request and every push to `main` is tested, built, validated and pack
 | `src/specforge/pull-requests.ts` | How many pull requests are open, and which have changed since you last looked; no I/O |
 | `src/specforge/open.ts` | Bringing SpecForge to the front, in its app or in the browser |
 | `src/actions/specforge.ts`, `src/render/specforge-image.ts` | The three SpecForge key actions and their images |
+| `src/monitors/m1ddc.ts` | Running m1ddc, one command at a time, and reading what it prints |
+| `src/monitors/input-monitor.ts` | Knowing which input each monitor shows while a key is visible, and switching it; knows nothing about Stream Deck |
+| `src/actions/monitor-input.ts`, `src/render/input-image.ts` | The Monitor Input key action and its image |
+| `uk.avantmedia.agent-deck.sdPlugin/ui/monitor-input.html` | The settings of a Monitor Input key: monitor, input, label and colour |
 | `src/tiling/plan.ts` | Which half of which display a turn of the dial takes a window to; no I/O |
 | `src/tiling/tiler.ts`, `helper.ts`, `script.ts` | Moving the active window, with a script that stays; knows nothing about Stream Deck |
 | `src/actions/tile.ts`, `src/render/tile-image.ts` | The Tile Window dial action and its image on the touch strip |

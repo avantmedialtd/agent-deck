@@ -2,7 +2,7 @@
 	"name": "agent-deck",
 	"version": "0.1.0",
 	"private": true,
-	"description": "Stream Deck keys that show how many Claude Code and OpenCode sessions are running and how many are waiting on you, what each iTerm tab says about itself, how much of your Claude and ChatGPT usage limits is spent, and how many changes and pull requests SpecForge has for you. Dials tile the active window and switch between applications.",
+	"description": "Stream Deck keys that show how many Claude Code and OpenCode sessions are running and how many are waiting on you, what each iTerm tab says about itself, how much of your Claude and ChatGPT usage limits is spent, and how many changes and pull requests SpecForge has for you. Others switch a monitor between its inputs. Dials tile the active window and switch between applications.",
 	"license": "MIT",
 	"type": "module",
 	"engines": {
