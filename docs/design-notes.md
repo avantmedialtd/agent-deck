@@ -558,6 +558,8 @@ monitor obeys. The key is filled in at once, so that a press shows, and the read
 
 **A failed reading is not "off".** Whether a monitor answers while it shows another computer differs by make, while
 it may still take commands. So what was last known stays, outlined instead of filled in, and a press is always sent.
+The BenQ does answer then. On a deck, its first reading after a switch to DisplayPort failed (`no valid reply`), and
+the next, five seconds later, named the new input.
 
 **No toggle.** A key per input was asked for. A toggle has to know the present input, which is what cannot be
 counted on.

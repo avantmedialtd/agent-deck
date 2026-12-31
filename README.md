@@ -630,9 +630,9 @@ When nothing could be opened the key shows a warning. A press marks nothing as r
   desktops; those without a window there come last, until you use them.
 - Two copies of one application that run at once are both listed, but macOS chooses which of them comes forward.
 
-- The Monitor Input keys have not been on a deck, and their settings page has not been opened in Stream Deck. Outside
-  Stream Deck, reading a BenQ PD3205UA was run, and switching it to the input it was on. Whether it answers while
-  it shows another computer, and what happens around the Mac's sleep, was not tried.
+- The Monitor Input keys have been on a deck with one monitor, a BenQ PD3205UA, switching between USB-C and
+  DisplayPort and back. It answers while it shows the other computer, but may miss a reading right after a switch,
+  so that a key is outlined for a few seconds. Other monitors, and what happens around the Mac's sleep, were not tried.
 - The keys only see that the monitor changed its input, not where the KVM switch went.
 - A monitor that gives no serial number cannot be used.
 
