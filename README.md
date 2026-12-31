@@ -70,8 +70,9 @@ where the statuses come from.
 
 ## The usage keys
 
-Each key has a row per limit: **5h** and **wk**, and on the Claude key one more for every weekly limit that
-applies to a single model, named after the model.
+Each key has a row per limit: **5h** at the top and **wk** at the bottom, and on the Claude key one between them
+for every weekly limit that applies to a single model, named after the model. There is room for four rows; models
+beyond that are left out.
 
 - The bar fills up as the limit is spent: green below 70%, amber from 70%, red from 90%.
 - Over the bar lies the window's time: a tick per hour or per day, and a white marker at the present moment. A

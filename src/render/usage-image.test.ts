@@ -157,7 +157,13 @@ describe("renderUsageImage", () => {
 
 	it("gives a weekly limit for one model a row of its own, named after the model", () => {
 		const svg = render(reading(fiveHour, week, { label: "Fable", utilization: 12, resetsAt: NOW + 5 * DAY, windowSecs: 7 * DAY }));
-		expect(texts(svg)).toEqual(["CLAUDE", "5h", "42%", "wk", "76%", "Fable", "12%"]);
+		expect(texts(svg)).toEqual(["CLAUDE", "5h", "42%", "Fable", "12%", "wk", "76%"]);
+	});
+
+	it("keeps the weekly window at the bottom, wherever the reading has it", () => {
+		const fable: UsageWindow = { ...week, label: "Fable", utilization: 12 };
+		expect(texts(render(reading(week, fiveHour)))).toEqual(["CLAUDE", "5h", "42%", "wk", "76%"]);
+		expect(texts(render(reading(week, fable)))).toEqual(["CLAUDE", "Fable", "12%", "wk", "76%"]);
 	});
 
 	it("shrinks the rows as their number grows, and stops at four", () => {
@@ -167,8 +173,7 @@ describe("renderUsageImage", () => {
 
 		const five = render(reading(fiveHour, week, scoped("Fable"), scoped("Opus"), scoped("Sonnet")));
 		expect(five).toContain(`font-size="14"`);
-		expect(texts(five)).toContain("Opus");
-		expect(texts(five)).not.toContain("Sonnet");
+		expect(texts(five).filter((text) => !text.endsWith("%"))).toEqual(["CLAUDE", "5h", "Fable", "Opus", "wk"]);
 	});
 
 	it("keeps what the provider sent from breaking the image", () => {
