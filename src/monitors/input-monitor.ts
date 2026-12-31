@@ -69,6 +69,9 @@ export class InputMonitor {
 	/** The monitors being watched, by serial number. */
 	readonly #watched = new Map<string, Watched>();
 
+	/** Which monitors each of those who watch any wants watched. */
+	readonly #wanted = new Map<unknown, Set<string>>();
+
 	/** The switches of each monitor, watched or not: a page may be left and come back to while one is under way. */
 	readonly #switches = new Map<string, Switches>();
 
@@ -96,12 +99,14 @@ export class InputMonitor {
 	}
 
 	/**
-	 * Says which monitors are to be watched from now on. One that was not is read at once; what is known of one that
-	 * no longer is, is dropped.
-	 * @param serials Their serial numbers; none stops the watching.
+	 * Says which monitors somebody wants watched from now on. One that was not watched is read at once; what is known
+	 * of one that nobody wants watched any more is dropped.
+	 * @param owner Who wants them watched. What others asked for stays as it is.
+	 * @param serials Their serial numbers; none ends the owner's watching.
 	 */
-	watch(serials: Iterable<string>): void {
-		const wanted = new Set(serials);
+	watch(owner: unknown, serials: Iterable<string>): void {
+		this.#wanted.set(owner, new Set(serials));
+		const wanted = new Set([...this.#wanted.values()].flatMap((some) => [...some]));
 		for (const [serial, monitor] of this.#watched) {
 			if (!wanted.has(serial)) {
 				clearTimeout(monitor.timer);

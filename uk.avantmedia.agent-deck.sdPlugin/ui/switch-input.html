@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Switch Input</title>
+		<!--
+			The settings of one Switch Input dial: the monitor, and the inputs the dial goes through, each with a label and
+			a colour. As on the page of a Monitor Input key, what is chosen from a list can be entered instead. The page is
+			written by hand and loads nothing, like the others.
+		-->
+		<style>
+			html,
+			body {
+				margin: 0;
+				padding: 0;
+			}
+
+			body {
+				background: #2d2d2d;
+				color: #969696;
+				font:
+					12px/1.4 -apple-system,
+					BlinkMacSystemFont,
+					"Segoe UI",
+					sans-serif;
+				padding: 12px 0 8px;
+				-webkit-user-select: none;
+				user-select: none;
+			}
+
+			.item {
+				align-items: center;
+				display: flex;
+				min-height: 32px;
+				padding-right: 16px;
+			}
+
+			.item span {
+				flex: 0 0 94px;
+				margin-right: 11px;
+				text-align: right;
+			}
+
+			.item select,
+			.item input {
+				background: #3d3d3d;
+				border: 0;
+				border-radius: 0;
+				box-sizing: border-box;
+				color: #d8d8d8;
+				flex: 1 1 auto;
+				font: inherit;
+				min-height: 30px;
+				min-width: 0;
+				padding: 0 6px;
+			}
+
+			.item input[type="color"] {
+				padding: 3px 6px;
+			}
+
+			.item select:focus,
+			.item input:focus {
+				outline: 1px solid #0078ff;
+			}
+
+			.item[hidden] {
+				display: none;
+			}
+
+			.heading {
+				align-items: center;
+				border-top: 1px solid #444;
+				color: #d8d8d8;
+				display: flex;
+				justify-content: space-between;
+				margin: 10px 16px 4px;
+				padding-top: 8px;
+			}
+
+			button {
+				background: #3d3d3d;
+				border: 0;
+				color: #d8d8d8;
+				font: inherit;
+				min-height: 26px;
+				padding: 0 10px;
+			}
+
+			button:disabled {
+				opacity: 0.4;
+			}
+
+			#add {
+				margin: 10px 16px 0 105px;
+			}
+
+			.note {
+				margin: 6px 16px 0 105px;
+			}
+		</style>
+	</head>
+	<body>
+		<div id="monitor"></div>
+		<div id="inputs"></div>
+		<button id="add" type="button" disabled>Add an input</button>
+		<p class="note" id="note"></p>
+
+		<script>
+			/** The value of the entry that lets a setting be entered rather than chosen. */
+			const OTHER = "other";
+
+			/** The most inputs a dial goes through; the plugin reads no more. */
+			const MOST = 10;
+
+			/** How long after a keystroke what was typed is taken for entered, in milliseconds. */
+			const TYPING_MS = 400;
+
+			/** The colour of an input that has not been given one; the plugin has the same. */
+			const DEFAULT_COLOR = "#58a6ff";
+
+			const NONE = ["", "Choose\u2026"];
+			const INPUTS = [
+				NONE,
+				["15", "DisplayPort 1 (15)"],
+				["16", "DisplayPort 2 (16)"],
+				["17", "HDMI 1 (17)"],
+				["18", "HDMI 2 (18)"],
+				["19", "USB-C, BenQ (19)"],
+				["27", "USB-C (27)"],
+			];
+			const COLORS = [
+				[DEFAULT_COLOR, "Blue"],
+				["#3fd97f", "Green"],
+				["#2dd4bf", "Teal"],
+				["#a78bfa", "Purple"],
+				["#f472b6", "Pink"],
+				["#f85149", "Red"],
+				["#f5a623", "Amber"],
+				["#e6edf3", "White"],
+			];
+
+			const NOTES = {
+				missing: "m1ddc is not installed, and the dial needs it: brew install m1ddc",
+				failed: "The monitors could not be listed. A serial number can still be entered.",
+				none: "No monitor was found. A serial number can still be entered.",
+				ok: "Turn the dial to go through the inputs in this order, and press it to switch.",
+			};
+
+			const element = (id) => document.getElementById(id);
+
+			/** Creates an element with properties and children. */
+			const node = (tag, properties, ...children) => {
+				const created = Object.assign(document.createElement(tag), properties);
+				created.append(...children);
+				return created;
+			};
+
+			/** What the dial is set to. An input's fields are changed in place, so that each belongs to its row. */
+			let monitor;
+			let inputs = [{}];
+
+			/** Saves what the dial is set to; set once there is a connection. */
+			let save = () => {};
+
+			/** What is saved. */
+			const settings = () => ({ monitor, inputs: inputs.map(({ input, label, color }) => ({ input, label, color })) });
+
+			/**
+			 * Takes in settings.
+			 * @param saved The settings, as Stream Deck has them.
+			 */
+			function load(saved) {
+				monitor = (saved && saved.monitor) || undefined;
+				const entries = saved && Array.isArray(saved.inputs) ? saved.inputs : [];
+				inputs = entries.length === 0 ? [{}] : entries.slice(0, MOST).map((entry) => ({ ...entry }));
+			}
+
+			/** Makes of a text what the plugin reads as the code of an input; nothing for what is none. */
+			function codeOf(text) {
+				const code = Number(text);
+				return Number.isInteger(code) && code >= 1 && code <= 65535 ? code : undefined;
+			}
+
+			/**
+			 * Builds a setting that is chosen from a list or, with "Other", entered.
+			 * @param title What it is called.
+			 * @param field The title of the field it is entered in, and the field's properties.
+			 * @param get Gets the setting, as a text; empty for none.
+			 * @param set Changes it to a text, and saves.
+			 * @returns Its elements, and functions that show the setting anew and change what can be chosen.
+			 */
+			function choice(title, field, get, set) {
+				const select = node("select", {});
+				const other = node("input", field.properties);
+				const item = node("label", { className: "item" }, node("span", { textContent: field.title }), other);
+				let open = false;
+				let listed = [];
+				let typing;
+
+				const show = () => {
+					const value = get();
+					const entered = open || !listed.includes(value);
+					select.value = entered ? OTHER : value;
+					item.hidden = !entered;
+					if (document.activeElement !== other) {
+						other.value = value;
+					}
+				};
+
+				const enter = () => {
+					clearTimeout(typing);
+					// The field stays open, also when what is in it is one of the listed values or nothing.
+					open = true;
+					set(other.value.trim());
+					show();
+				};
+
+				select.addEventListener("change", () => {
+					clearTimeout(typing);
+					open = select.value === OTHER;
+					if (!open) {
+						set(select.value);
+					}
+
+					show();
+					if (open) {
+						other.focus();
+					}
+				});
+				other.addEventListener("change", enter);
+				if (field.properties.type !== "color") {
+					// Saved without leaving the field too, since a turn of the dial does not leave it.
+					other.addEventListener("input", () => {
+						clearTimeout(typing);
+						typing = setTimeout(enter, TYPING_MS);
+					});
+				}
+
+				return {
+					show,
+					elements: [node("label", { className: "item" }, node("span", { textContent: title }), select), item],
+					fill: (choices) => {
+						listed = choices.map(([value]) => value);
+						select.replaceChildren(
+							...[...choices, [OTHER, "Other\u2026"]].map(([value, textContent]) => node("option", { value, textContent })),
+						);
+						show();
+					},
+				};
+			}
+
+			const monitorChoice = choice(
+				"Monitor",
+				{ title: "Serial number", properties: { type: "text", maxLength: 64, spellcheck: false } },
+				() => monitor || "",
+				(text) => {
+					monitor = text || undefined;
+					save();
+				},
+			);
+
+			/**
+			 * Builds the rows of an input.
+			 * @param entry The input.
+			 * @param index Its place, counted from 0.
+			 * @returns The elements.
+			 */
+			function rowsOf(entry, index) {
+				const code = choice(
+					"Input",
+					{ title: "Input code", properties: { type: "number", min: "1", max: "65535", step: "1" } },
+					() => (entry.input === undefined ? "" : String(entry.input)),
+					(text) => {
+						entry.input = codeOf(text);
+						save();
+					},
+				);
+				const color = choice(
+					"Colour",
+					{ title: "Own colour", properties: { type: "color" } },
+					() => entry.color || DEFAULT_COLOR,
+					(text) => {
+						entry.color = text;
+						save();
+					},
+				);
+				code.fill(INPUTS);
+				color.fill(COLORS);
+
+				const label = node("input", { type: "text", maxLength: 40, placeholder: "The input's name", value: entry.label || "" });
+				label.addEventListener("input", () => {
+					entry.label = label.value.trim() || undefined;
+					save();
+				});
+
+				const remove = node("button", { type: "button", textContent: "Remove", disabled: inputs.length === 1 });
+				remove.addEventListener("click", () => {
+					inputs = inputs.filter((other) => other !== entry);
+					save();
+					showInputs();
+				});
+
+				return [
+					node("div", { className: "heading" }, node("span", { textContent: `Input ${index + 1}` }), remove),
+					...code.elements,
+					node("label", { className: "item" }, node("span", { textContent: "Label" }), label),
+					...color.elements,
+				];
+			}
+
+			/** Builds the rows of all inputs anew. */
+			function showInputs() {
+				element("inputs").replaceChildren(...inputs.flatMap(rowsOf));
+				element("add").disabled = inputs.length >= MOST;
+			}
+
+			// Stream Deck calls this once the page has loaded, with where to connect and what the dial is set to.
+			window.connectElgatoStreamDeckSocket = (port, uuid, event, info, actionInfo) => {
+				const about = JSON.parse(actionInfo);
+				const connection = new WebSocket(`ws://127.0.0.1:${port}`);
+				// The context is the page's own id: Stream Deck refuses a message that names the dial's.
+				const send = (name, payload) =>
+					connection.send(JSON.stringify({ event: name, action: about.action, context: uuid, payload }));
+
+				// Nothing is shown before there is somewhere to save it.
+				connection.onopen = () => {
+					connection.send(JSON.stringify({ event, uuid }));
+					send("sendToPlugin", { event: "listMonitors" });
+					save = () => send("setSettings", settings());
+
+					load(about.payload && about.payload.settings);
+					element("monitor").replaceChildren(...monitorChoice.elements);
+					monitorChoice.fill([NONE]);
+					showInputs();
+					element("add").addEventListener("click", () => {
+						inputs.push({});
+						save();
+						showInputs();
+					});
+				};
+
+				connection.onmessage = (message) => {
+					const received = JSON.parse(message.data);
+					const payload = received.payload || {};
+					if (received.event === "didReceiveSettings") {
+						// Changed elsewhere. What is no news is passed over, since the rows would lose what is being typed.
+						const before = JSON.stringify(settings());
+						const [oldMonitor, oldInputs] = [monitor, inputs];
+						load(payload.settings);
+						if (JSON.stringify(settings()) === before || (document.activeElement && document.activeElement.tagName === "INPUT")) {
+							[monitor, inputs] = [oldMonitor, oldInputs];
+						} else {
+							showInputs();
+							monitorChoice.show();
+						}
+					} else if (received.event === "sendToPropertyInspector" && payload.event === "monitors") {
+						monitorChoice.fill([NONE, ...payload.monitors.map(({ serial, name }) => [serial, `${name} (${serial})`])]);
+						element("note").textContent = NOTES[payload.outcome === "ok" && payload.monitors.length === 0 ? "none" : payload.outcome];
+					}
+				};
+			};
+		</script>
+	</body>
+</html>

@@ -564,6 +564,13 @@ the next, five seconds later, named the new input.
 **No toggle.** A key per input was asked for. A toggle has to know the present input, which is what cannot be
 counted on.
 
+**The dial asks for a press.** The Switch App dial switches when it comes to rest; the Switch Input dial was asked
+for with a press to confirm. A wrong application is one more turn away, whereas a wrong input takes the screen, and
+perhaps the keyboard, to another computer. So a turn only ever draws, and a choice left alone is dropped.
+
+**The dial has a list of its own.** It could have gone through the Monitor Input keys of the page, but then it would
+need them there, and a dial is there to save the keys.
+
 **A lit key is filled in with its own colour**, chosen by the user, where the other keys fill in with amber or blue
 for what wants attention. The text on it is dark or light, whichever has more contrast.
 

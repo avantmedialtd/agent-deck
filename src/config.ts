@@ -197,6 +197,15 @@ export const SWITCH_SHOW_MS = 2_000;
 /** How long the script that knows the applications may take to answer before it is taken for stuck, in milliseconds. */
 export const SWITCH_TIMEOUT_MS = 5_000;
 
+/** Unique identifier of the "Switch Input" dial action; must match the action `UUID` in the manifest. */
+export const SWITCH_INPUT_ACTION_UUID = `${PLUGIN_UUID}.switch-input`;
+
+/** How long an input that a Switch Input dial was turned to waits for a press before it is dropped, in milliseconds. */
+export const SWITCH_INPUT_CHOICE_MS = 5_000;
+
+/** How long the touch strip shows that a monitor could not be switched, in milliseconds. */
+export const SWITCH_INPUT_FAILED_MS = 2_000;
+
 /** Where m1ddc may be: Homebrew's folder, and the one for programs installed by hand. */
 export const M1DDC_PATHS = ["/opt/homebrew/bin/m1ddc", "/usr/local/bin/m1ddc"];
 

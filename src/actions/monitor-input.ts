@@ -9,30 +9,17 @@ import {
 
 import { MONITOR_INPUT_ACTION_UUID } from "../config";
 import type { InputMonitor } from "../monitors/input-monitor";
-import type { M1ddc } from "../monitors/m1ddc";
+import { fieldsOf, nameOfInput, readCode, readColor, readLabel, readSerial } from "../monitors/settings";
 import { type InputFace, renderInputImage } from "../render/input-image";
 import { toDataUrl } from "../render/key-image";
 import type { Log } from "../server/hook-server";
 import { KeyPainter } from "./key-painter";
-
-/** The event of a message from a settings page. */
-type MessageEvent = Parameters<NonNullable<SingletonAction["onSendToPlugin"]>>[0];
-
-/** What a settings page can send and be sent. */
-type JsonValue = MessageEvent["payload"];
+import { answerMonitorList, type MessageEvent, type MonitorList } from "./monitor-list";
 
 /** What the Monitor Input keys are built from. */
-export type MonitorInputKeys = {
+export type MonitorInputKeys = MonitorList & {
 	/** Knows which input each monitor shows, and switches them. */
 	monitor: InputMonitor;
-
-	/** Lists the monitors, for the settings page to offer. */
-	list: M1ddc["list"];
-
-	/** Sends something to the settings page that is open. */
-	reply: (payload: JsonValue) => Promise<void>;
-
-	log: Log;
 };
 
 /** What a key is set to. */
@@ -50,34 +37,19 @@ export type KeySettings = {
 	color: string;
 };
 
-/** The colour of a key that has not been given one. The settings page has the same. */
-const DEFAULT_COLOR = "#58a6ff";
-
-/** What a key says that has not been given a label: the input's name, by its code. 19 is what BenQ uses. */
-const INPUT_NAMES: Record<number, string> = {
-	15: "DP 1",
-	16: "DP 2",
-	17: "HDMI 1",
-	18: "HDMI 2",
-	19: "USB-C",
-	27: "USB-C",
-};
-
 /**
  * Reads what a key is set to.
  * @param settings The settings, as Stream Deck keeps them for the key.
  * @returns What they say; what makes no sense is left out, or replaced by what a new key has.
  */
 export function readSettings(settings: unknown): KeySettings {
-	const { monitor, input, label, color } = (settings !== null && typeof settings === "object" ? settings : {}) as Record<string, unknown>;
-	const code = typeof input === "number" && Number.isInteger(input) && input >= 1 && input <= 65_535 ? input : undefined;
-	const named = typeof label === "string" ? label.trim() : "";
+	const { monitor, input, label, color } = fieldsOf(settings);
+	const code = readCode(input);
 	return {
-		// Goes to m1ddc as an argument, which cannot hold just any character.
-		serial: typeof monitor === "string" && /^[\x21-\x7e][\x20-\x7e]{0,63}$/.test(monitor) ? monitor : undefined,
+		serial: readSerial(monitor),
 		input: code,
-		label: named !== "" ? named : code === undefined ? "" : (INPUT_NAMES[code] ?? `INPUT ${code}`),
-		color: typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color) ? color : DEFAULT_COLOR,
+		label: readLabel(label) || (code === undefined ? "" : nameOfInput(code)),
+		color: readColor(color),
 	};
 }
 
@@ -91,8 +63,7 @@ export function readSettings(settings: unknown): KeySettings {
 @action({ UUID: MONITOR_INPUT_ACTION_UUID })
 export class MonitorInputAction extends SingletonAction {
 	readonly #monitor: InputMonitor;
-	readonly #list: MonitorInputKeys["list"];
-	readonly #reply: MonitorInputKeys["reply"];
+	readonly #list: MonitorList;
 	readonly #log: Log;
 	readonly #painter: KeyPainter;
 
@@ -102,8 +73,7 @@ export class MonitorInputAction extends SingletonAction {
 	constructor({ monitor, list, reply, log }: MonitorInputKeys) {
 		super();
 		this.#monitor = monitor;
-		this.#list = list;
-		this.#reply = reply;
+		this.#list = { list, reply, log };
 		this.#log = log;
 		this.#painter = new KeyPainter(log);
 		monitor.subscribe(() => void this.#refresh());
@@ -142,21 +112,7 @@ export class MonitorInputAction extends SingletonAction {
 
 	/** @inheritdoc */
 	override async onSendToPlugin(ev: MessageEvent): Promise<void> {
-		const { payload } = ev;
-		if (payload === null || typeof payload !== "object" || Array.isArray(payload) || payload.event !== "listMonitors") {
-			return;
-		}
-
-		try {
-			const answer = await this.#list();
-			if (answer.kind === "failed") {
-				this.#log.warn(`Could not list the monitors: ${answer.reason}`);
-			}
-
-			await this.#reply({ event: "monitors", outcome: answer.kind, monitors: answer.kind === "ok" ? answer.value : [] });
-		} catch (error) {
-			this.#log.error("Failed to tell the settings page about the monitors", error);
-		}
+		await answerMonitorList(ev.payload, this.#list);
 	}
 
 	/**
@@ -172,7 +128,10 @@ export class MonitorInputAction extends SingletonAction {
 
 	/** Has the monitors watched that the visible keys are set to, and no others. */
 	#watch(): void {
-		this.#monitor.watch([...this.#settings.values()].flatMap(({ serial, input }) => (serial === undefined || input === undefined ? [] : [serial])));
+		this.#monitor.watch(
+			this,
+			[...this.#settings.values()].flatMap(({ serial, input }) => (serial === undefined || input === undefined ? [] : [serial])),
+		);
 	}
 
 	/**

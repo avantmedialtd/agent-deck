@@ -24,7 +24,7 @@ function build({ switches = true, list = { kind: "ok", value: [] } as Answer<Dis
 	const monitor = {
 		snapshot: () => state.snapshot,
 		subscribe: (listener: () => void) => void listeners.push(listener),
-		watch: (serials: string[]) => void watched.push(serials),
+		watch: (_: unknown, serials: string[]) => void watched.push(serials),
 		switchTo: async (serial: string, input: number) => {
 			switched.push([serial, input]);
 			return switches;
